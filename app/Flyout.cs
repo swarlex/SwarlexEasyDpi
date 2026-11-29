@@ -240,11 +240,12 @@ namespace SwarlexEasyDpi
             {
                 case State.On:
                     main = Strings.T("stOn");
-                    sub = Strings.T("subOn") + (info.Dns != null ? "\n" + Strings.T("dnsVia", info.Dns) : "");
+                    sub = Strings.T("subOn") + Details(info);
                     break;
                 case State.Unverified:
+                    // turuncu: neden ve ne yapilacagi (Discord acik mi, yoksa hicbir sey dogrulanamadi mi)
                     main = Strings.T("stOn");
-                    sub = Strings.T("subUnverified") + (info.Dns != null ? "\n" + Strings.T("dnsVia", info.Dns) : "");
+                    sub = Strings.T(info.Partial ? "subPartial" : "subUnverified") + "\n" + Strings.T("subUnverifiedHint") + Details(info);
                     break;
                 case State.Connecting:
                     main = Strings.T("stConnecting");
@@ -267,6 +268,17 @@ namespace SwarlexEasyDpi
             logo.Source = Logo(st);
         }
 
+        // Acikken alt satirlar: calisan ayar (+ DNS), varsa VPN uyarisi.
+        static string Details(Info i)
+        {
+            string s = "";
+            if (i.Config != null) s += "\n" + Strings.T("cfgActive", i.Config) + (i.Dns != null ? "  ·  " + Strings.T("dnsVia", i.Dns) : "");
+            else if (i.Dns != null) s += "\n" + Strings.T("dnsVia", i.Dns);
+            if (i.RobloxFail) s += "\n" + Strings.T("robloxWarn");
+            if (i.Vpn != null) s += "\n" + Strings.T("vpnOn");
+            return s;
+        }
+
         // Tepsi ipucu icin kisa metin.
         public static string Tip(State st, Info i)
         {
@@ -274,7 +286,7 @@ namespace SwarlexEasyDpi
             switch (st)
             {
                 case State.On: s = Strings.T("stOn"); break;
-                case State.Unverified: s = Strings.T("subUnverified"); break;
+                case State.Unverified: s = Strings.T("stOn") + " · " + Strings.T(i != null && i.Partial ? "subPartial" : "subUnverified"); break;   // panel gibi: atlatma acik
                 case State.Connecting: s = Strings.T("stConnecting"); break;
                 case State.Error: s = Strings.T("stError"); break;
                 default: s = Strings.T("stOff"); break;

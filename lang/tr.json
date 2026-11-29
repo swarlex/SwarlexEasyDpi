@@ -4,7 +4,7 @@
   "stConnecting": "Bağlanıyor…",
   "stError": "Hata",
   "subOn": "DPI engeli tüm sistemde aşılıyor",
-  "subUnverified": "Açık, ama bağlantı doğrulanamadı",
+  "subUnverified": "Doğrulanamadı: internet yok ya da engel aşılamadı",
   "subConnecting": "Birkaç saniye sürebilir",
   "subTrying": "Uygun ayar aranıyor ({0}/{1})",
   "subOff": "Açmak için tıkla",
@@ -49,5 +49,13 @@
   "themeLightSub": "her zaman açık",
   "autoUpdate": "Güncellemeleri otomatik denetle",
   "autoUpdateSub": "GitHub'a 6 saatte bir bakar",
-  "errStuck": "Motor durmadı; uygulamayı yeniden başlatın"
+  "errStuck": "Motor durmadı; uygulamayı yeniden başlatın",
+  "subPartial": "Discord çalışıyor; bazı siteler doğrulanamadı",
+  "subUnverifiedHint": "Kontrol: Sağ tık > Siteleri test et",
+  "cfgActive": "Ayar: {0}",
+  "vpnOn": "VPN açık: gerekmez ve çakışabilir",
+  "siteTest": "Siteleri test et",
+  "siteTesting": "Test ediliyor…",
+  "siteDetails": "Ayrıntı: Sağ tık > Tanılama",
+  "robloxWarn": "Roblox doğrulanamadı (Sağ tık > Siteleri test et)"
 }

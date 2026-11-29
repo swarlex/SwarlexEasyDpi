@@ -256,6 +256,10 @@ namespace SwarlexEasyDpi
         public int Try, Total;     // baglanirken: kacinci ayar
         public string Dns;         // DNS yonlendiriliyorsa sunucu adi
         public string Error;       // dil anahtari (errStart / errStopped) ya da ham hata metni
+        public string Config;      // acik/dogrulanmamis: calisan GoodbyeDPI ayari (panelde gosterilir)
+        public bool Partial;       // dogrulanmamis: Discord'un tum uclari acik ama yakin siteler (Google) gecmedi
+        public bool RobloxFail;    // acik: Discord ve siteler tamam, Roblox dogrulanamadi
+        public string Vpn;         // acik bir VPN bagdastiricisi varsa adi (cakisabilir, gerekmez)
     }
 
     // Gomulu GoodbyeDPI'yi kurar, calistirir, dogrular ve izler.
@@ -275,6 +279,8 @@ namespace SwarlexEasyDpi
         int gen;            // her Connect/Stop'ta artar; eski arka plan isleri kendini iptal eder
         int crashes;
         int running;        // su an calisan ayar (yedek ayar settings.Config'e kaydedilmez)
+        int robloxSearchedFor = -1;   // bu oturumda Roblox icin tum ayarlar denendi; secilen ayar
+        Info lastInfo = new Info();   // son bildirilen ayrinti (Recheck VPN degisince gunceller)
         DateTime startedAt;
         State current = State.Off;
 
@@ -405,51 +411,84 @@ namespace SwarlexEasyDpi
         // cdn.discordapp.com'a (resim/dosya) da baglanir. Engel bunlarda ayri olabilir (DNS ya da SNI):
         // yalniz discord.com'a bakmak "yesil ama Discord acilmiyor" sonucunu verirdi. Google: engelli
         // degil ama sunuculari yakin; sahte paketleri sunucuya ulastirip siteleri bozan bir ayari en iyi
-        // o yakalar. Bu ek uclarda gecerli sertifikayla gelen herhangi bir HTTP cevabi (404/403/204) yeterli.
-        static readonly string[] ExtraProbes = { "https://gateway.discord.gg/", "https://cdn.discordapp.com/", "https://www.google.com/generate_204" };
+        // o yakalar. Roblox (site + oyun indirme CDN'i): hedefin ikincisi; Discord'dan ayri engellenebilir,
+        // ama yavas/kapali olabilir: baglanmayi engellemez, yalniz tercih ve uyari icin kullanilir.
+        // Bu ek uclarda gecerli sertifikayla gelen herhangi bir HTTP cevabi (404/403/204) yeterli.
+        static readonly string[] DiscordProbes = { "https://gateway.discord.gg/", "https://cdn.discordapp.com/" };
+        public static readonly string[] RobloxProbes = { "https://www.roblox.com/", "https://setup.rbxcdn.com/" };
+        const string GoogleProbe = "https://www.google.com/generate_204";
 
-        // full: ayar secerken tum uclari ister. Ag degisince (Recheck) yalniz discord.com: yavas bir CDN
-        // calisan baglantiyi koparip tum ayarlari bastan denetmesin.
-        public static bool Probe(bool full = true) { bool d; return Probe(full, out d); }
-
-        // discordOk: discord.com API'si 200 dondu mu (digerleri basarisiz olsa da; yedek ayar secimi icin).
-        public static bool Probe(bool full, out bool discordOk)
+        internal struct ProbeResult
         {
-            var all = new List<System.Threading.Tasks.Task<bool>>();
-            var names = new List<string>();
-            var reqs = new List<HttpWebRequest>();
-            all.Add(ProbeStart(ProbeUrl, true, reqs)); names.Add(ProbeUrl);
-            if (full) foreach (string u in ExtraProbes) { all.Add(ProbeStart(u, false, reqs)); names.Add(u); }
-            // DNS cozumleme req.Timeout'a dahil degil (15 sn'ye kadar surebilir): toplam sureyi sinirla.
-            // Biri basarisiz olunca digerlerini beklemeden don (engelli ayar hizli elensin).
-            var deadline = DateTime.UtcNow.AddMilliseconds(5000);
-            var pending = new List<System.Threading.Tasks.Task<bool>>(all);
-            bool ok = true;
-            while (pending.Count > 0 && ok)
+            public bool Discord;   // discord.com API 200 + gateway + CDN
+            public bool Google;    // yakin sunucular bozulmamis
+            public bool Roblox;    // site + CDN
+            public bool Ok { get { return Discord && Google; } }
+        }
+
+        // Ag degisince (Recheck, acikken) yalniz discord.com: yavas bir CDN calisan baglantiyi koparip
+        // tum ayarlari bastan denetmesin.
+        public static bool Probe(bool full = true) { var r = Check(full); return full ? r.Ok : r.Discord; }
+
+        // full=false: yalniz discord.com API. Bir Discord ucu basarisiz olunca beklemeden doner (engelli ayar
+        // hizli elensin); digerleri icin toplam 5 sn beklenir.
+        public static ProbeResult Check(bool full)
+        {
+            var urls = new List<string> { ProbeUrl };
+            var kinds = new List<int> { 0 };                 // 0 Discord, 1 Google, 2 Roblox
+            if (full)
             {
+                foreach (var u in DiscordProbes) { urls.Add(u); kinds.Add(0); }
+                urls.Add(GoogleProbe); kinds.Add(1);
+                foreach (var u in RobloxProbes) { urls.Add(u); kinds.Add(2); }
+            }
+            var reqs = new List<HttpWebRequest>();
+            var all = new List<System.Threading.Tasks.Task<bool>>();
+            for (int i = 0; i < urls.Count; i++) all.Add(ProbeStart(urls[i], i == 0, reqs));
+            // DNS cozumleme req.Timeout'a dahil degil (15 sn'ye kadar surebilir): toplam sureyi sinirla.
+            var deadline = DateTime.UtcNow.AddMilliseconds(5000);
+            var done = new bool?[all.Count];
+            while (true)
+            {
+                var pending = new List<int>();
+                for (int i = 0; i < all.Count; i++) if (done[i] == null) pending.Add(i);
+                if (pending.Count == 0) break;
                 int left = (int)(deadline - DateTime.UtcNow).TotalMilliseconds;
-                int i = left > 0 ? System.Threading.Tasks.Task.WaitAny(pending.ToArray(), left) : -1;
-                if (i < 0)
+                int k = left > 0 ? System.Threading.Tasks.Task.WaitAny(pending.ConvertAll(i => (System.Threading.Tasks.Task)all[i]).ToArray(), left) : -1;
+                if (k < 0)
                 {
-                    foreach (var t in pending) Log.Write("  dogrulama: zaman asimi (" + names[all.IndexOf(t)] + ")");
-                    ok = false;
+                    foreach (int i in pending) { done[i] = false; Log.Write("  dogrulama: zaman asimi (" + urls[i] + ")"); }
                     break;
                 }
-                ok = pending[i].Result;
-                pending.RemoveAt(i);
+                int j = pending[k];
+                done[j] = all[j].Result;
+                if (done[j] == false && kinds[j] == 0)
+                {
+                    foreach (int i in pending) if (done[i] == null) done[i] = false;   // Discord yok: gerisi onemsiz
+                    break;
+                }
+                // Discord ve Google bittiyse Roblox'a en fazla 2 sn daha: kapali/yavas Roblox her ayari 5 sn bekletmesin
+                bool restOnlyRoblox = true;
+                for (int i = 0; i < all.Count; i++) if (done[i] == null && kinds[i] != 2) restOnlyRoblox = false;
+                if (restOnlyRoblox)
+                {
+                    var soon = DateTime.UtcNow.AddMilliseconds(2000);
+                    if (soon < deadline) deadline = soon;
+                }
             }
-            // baska bir uc erken basarisiz olduysa discord.com'un sonucunu kalan sure icinde bekle (yedek secimi)
-            if (!ok && !all[0].IsCompleted)
+            foreach (var r in reqs) try { r.Abort(); } catch (Exception) { }   // bitenler icin etkisiz
+            var res = new ProbeResult { Discord = true, Google = true, Roblox = true };
+            for (int i = 0; i < all.Count; i++)
             {
-                int left = (int)(deadline - DateTime.UtcNow).TotalMilliseconds;
-                if (left > 0) try { all[0].Wait(left); } catch (AggregateException) { }
+                if (done[i] == true) continue;
+                if (kinds[i] == 0) res.Discord = false; else if (kinds[i] == 1) res.Google = false; else res.Roblox = false;
             }
-            discordOk = all[0].Status == System.Threading.Tasks.TaskStatus.RanToCompletion && all[0].Result;
-            if (pending.Count > 0) foreach (var r in reqs) try { r.Abort(); } catch (Exception) { }
-            return ok;
+            if (!full) { res.Google = res.Discord; res.Roblox = false; }
+            return res;
         }
 
         // needOk: yalniz 200 sayilir; degilse herhangi bir HTTP cevabi (TLS ve DNS gecti demektir).
+        // LongRunning: kendi is parcacigi; havuz yavas buyurken istekler gec baslayip zaman asimina dusmesin.
         static System.Threading.Tasks.Task<bool> ProbeStart(string url, bool needOk, List<HttpWebRequest> reqs)
         {
             var req = (HttpWebRequest)WebRequest.Create(url);
@@ -459,7 +498,7 @@ namespace SwarlexEasyDpi
             req.AllowAutoRedirect = false;
             req.UserAgent = "SwarlexEasyDpi";
             reqs.Add(req);
-            return System.Threading.Tasks.Task.Run(() =>
+            return System.Threading.Tasks.Task.Factory.StartNew(() =>
             {
                 try
                 {
@@ -474,11 +513,11 @@ namespace SwarlexEasyDpi
                 {
                     var r = ex.Response as HttpWebResponse;
                     if (r != null) { int code = (int)r.StatusCode; r.Close(); if (!needOk) return true; Log.Write("  dogrulama: " + code + " (" + url + ")"); return false; }
-                    Log.Write("  dogrulama: " + ex.Status + " (" + url + ")");
+                    if (ex.Status != WebExceptionStatus.RequestCanceled) Log.Write("  dogrulama: " + ex.Status + " (" + url + ")");
                     return false;
                 }
                 catch (Exception ex) { Log.Write("  dogrulama hatasi: " + ex.Message + " (" + url + ")"); return false; }
-            });
+            }, System.Threading.CancellationToken.None, System.Threading.Tasks.TaskCreationOptions.LongRunning, System.Threading.Tasks.TaskScheduler.Default);
         }
 
         public static void ConfigureNet()
@@ -500,7 +539,7 @@ namespace SwarlexEasyDpi
             try { DnsFlushResolverCache(); } catch (Exception) { }
             // async: takilan bir cozumleme is parcacigi havuzunu tutmasin (ardindan gelen Probe gecikmesin)
             var all = new List<System.Threading.Tasks.Task<IPAddress[]>>();
-            foreach (string host in new[] { "discord.com", "gateway.discord.gg", "cdn.discordapp.com" })
+            foreach (string host in new[] { "discord.com", "gateway.discord.gg", "cdn.discordapp.com", "www.roblox.com", "setup.rbxcdn.com" })
                 all.Add(Dns.GetHostAddressesAsync(host));
             try { System.Threading.Tasks.Task.WaitAll(all.ToArray(), 3000); } catch (AggregateException) { }
             foreach (var t in all)
@@ -561,7 +600,8 @@ namespace SwarlexEasyDpi
                 order = doh;
             }
 
-            int fallback = -1;   // hepsini gecemeyen ama Discord'u acan ilk ayar
+            int fallback = -1;   // Discord acik ama yakin siteler (Google) bozuk/dogrulanamadi: turuncu yedek
+            int noRoblox = -1;   // Discord + Google tamam, Roblox degil: baska ayar Roblox'u da acmazsa bu
             for (int n = 0; n < order.Count; n++)
             {
                 int c = order[n];
@@ -572,25 +612,32 @@ namespace SwarlexEasyDpi
                 Thread.Sleep(1200); // WinDivert filtresi ~1 sn icinde devrede
                 if (!Running(my)) { Log.Write("goodbyedpi kapandi"); continue; }
                 try { DnsFlushResolverCache(); } catch (Exception) { }
-                bool discordOk;
-                if (!Probe(true, out discordOk))
+                var r = Check(true);
+                if (!r.Ok)
                 {
-                    Log.Write("Dogrulanamadi: " + Configs.Describe(c) + (discordOk ? " (Discord acik; yedek)" : ""));
-                    if (discordOk && fallback < 0) fallback = c;
+                    Log.Write("Dogrulanamadi: " + Configs.Describe(c) + (r.Discord ? " (Discord acik; yedek)" : ""));
+                    if (r.Discord && fallback < 0) fallback = c;
                     continue;
                 }
-                if (settings.Config != c) { settings.Config = c; settings.Save(); }
-                string dns = dohOn ? Configs.DnsName(c) : null;
-                // dogrulama surerken surec olmus olabilir: kontrol ve durum ayni kilit altinda
-                // (arada olurse HandleExit "baglaniyor" gorup sessiz kalirdi)
-                lock (gate)
+                if (!r.Roblox)
                 {
-                    if (my != gen) return;
-                    if (proc == null || proc.HasExited) { Log.Write("goodbyedpi dogrulamadan sonra kapandi"); continue; }
-                    Raise(my, State.On, new Info { Dns = dns });
+                    Log.Write("Discord acik, Roblox dogrulanamadi: " + Configs.Describe(c));
+                    // Bu oturumda zaten tum ayarlar denendi ve hicbiri Roblox'u acmadi: ayni aramayi her
+                    // baglanmada (ag degisimi, uyanma) tekrarlama, bu ayarla devam et.
+                    if (c == robloxSearchedFor) { if (GoOn(my, c, true)) return; continue; }
+                    if (noRoblox < 0) noRoblox = c;
+                    continue;
                 }
-                Log.Write("Baglandi: " + Configs.Describe(c));
-                return;
+                if (GoOn(my, c, false)) return;
+            }
+
+            // Discord'u ve siteleri acan ama Roblox'u acamayan bir ayar: yesil, Roblox uyarisiyla.
+            // (yeniden baslatildi: arada ag gitmis olabilir, Discord'a bir kez daha bakilir)
+            if (noRoblox >= 0 && StartConfig(my, noRoblox))
+            {
+                Thread.Sleep(1200);
+                robloxSearchedFor = noRoblox;
+                if (Probe(false) && GoOn(my, noRoblox, true)) return;
             }
 
             // Hicbiri tam dogrulanamadi: Discord'u acan bir ayar olduysa onunla, yoksa kayitli ayarla
@@ -600,19 +647,37 @@ namespace SwarlexEasyDpi
             if (StartConfig(my, keep))
             {
                 Thread.Sleep(1000);
-                string dns = dohOn ? Configs.DnsName(keep) : null;
+                string vpn = ActiveVpn();
                 lock (gate)
                 {
                     if (my != gen) return;
                     if (proc != null && !proc.HasExited)
                     {
-                        Raise(my, State.Unverified, new Info { Dns = dns });
+                        Raise(my, State.Unverified, LiveInfo(keep, fallback >= 0, vpn, false));
                         Log.Write("Hicbir ayar tam dogrulanamadi; acik: " + Configs.Describe(keep));
                         return;
                     }
                 }
             }
             Raise(my, State.Error, new Info { Error = "errStart" });
+        }
+
+        // Ayari kaydeder ve "acik" bildirir; calisma dogrulama sirasinda olduyse false.
+        bool GoOn(int my, int c, bool robloxFail)
+        {
+            if (!Alive(my)) return false;
+            if (settings.Config != c) { settings.Config = c; settings.Save(); }
+            string vpn = ActiveVpn();
+            // dogrulama surerken surec olmus olabilir: kontrol ve durum ayni kilit altinda
+            // (arada olurse HandleExit "baglaniyor" gorup sessiz kalirdi)
+            lock (gate)
+            {
+                if (my != gen) return true;   // yerine yenisi gecti: bu deneme biter
+                if (proc == null || proc.HasExited) { Log.Write("goodbyedpi dogrulamadan sonra kapandi"); return false; }
+                Raise(my, State.On, LiveInfo(c, false, vpn, robloxFail));
+            }
+            Log.Write("Baglandi: " + Configs.Describe(c) + (robloxFail ? " (Roblox dogrulanamadi)" : ""));
+            return true;
         }
 
         bool StartConfig(int my, int c)
@@ -706,22 +771,118 @@ namespace SwarlexEasyDpi
             int my; State was;
             lock (gate) { if (current != State.On && current != State.Unverified) return; my = gen; was = current; }
             try { DnsFlushResolverCache(); } catch (Exception) { }
-            // Dogrulanmamis (or. yedek ayar): yesile gecmek icin tum uclar gecmeli; yalniz Discord aciksa
-            // oldugu gibi kalir. Yesilken yalniz discord.com'a bakilir (yavas CDN baglantiyi koparmasin).
-            bool discordOk, all;
-            if (was == State.Unverified) all = Probe(true, out discordOk);
-            else all = discordOk = Probe(false);
-            if (discordOk)
+            // Dogrulanmamis (or. yedek ayar): yesile gecmek icin Discord ve Google gecmeli; yalniz Discord
+            // aciksa turuncu kalir (panel guncellenir). Yesilken yalniz discord.com'a bakilir (yavas CDN
+            // baglantiyi koparmasin).
+            if (was == State.Unverified)
             {
-                Log.Write("Ag degisikliginden sonra baglanti saglam" + (all ? "" : " (yalniz Discord)"));
-                if (was == State.Unverified && all)
+                var r = Check(true);
+                if (r.Discord)
+                {
+                    Log.Write("Ag degisikliginden sonra baglanti saglam" + (r.Ok ? "" : " (yalniz Discord)"));
+                    string vpn = ActiveVpn();
+                    int c = -1;
                     lock (gate)
                         if (my == gen && current == State.Unverified && proc != null && !proc.HasExited)
-                            Raise(my, State.On, new Info { Dns = dohOn ? Configs.DnsName(running) : null });
+                        {
+                            Raise(my, r.Ok ? State.On : State.Unverified, LiveInfo(running, !r.Ok, vpn, r.Ok && !r.Roblox));
+                            if (r.Ok) c = running;
+                        }
+                    // yesile gecen ayar kaydedilir: sonraki baglanma ondan baslasin
+                    if (c >= 0 && settings.Config != c) { settings.Config = c; settings.Save(); }
+                    return;
+                }
+            }
+            else if (Probe(false))
+            {
+                Log.Write("Ag degisikliginden sonra baglanti saglam");
+                // VPN acildi/kapandiysa panel uyarisi guncellenir
+                string vpn = ActiveVpn();
+                lock (gate)
+                    if (my == gen && current == State.On && proc != null && !proc.HasExited && vpn != lastInfo.Vpn)
+                        Raise(my, State.On, LiveInfo(running, false, vpn, lastInfo.RobloxFail));
                 return;
             }
             Log.Write("Ag degisikliginden sonra baglanti yok; yeniden baglaniliyor");
             Connect(false, my);
+        }
+
+        // Acik/dogrulanmamis durumun ayrintisi (gate altinda: dohOn okunur).
+        Info LiveInfo(int c, bool partial, string vpn, bool robloxFail)
+        {
+            return new Info { Dns = dohOn ? Configs.DnsName(c) : null, Config = Configs.List[c], Partial = partial, Vpn = vpn, RobloxFail = robloxFail };
+        }
+
+        // Acik bir VPN tuneli (WireGuard/OpenVPN/...): trafik oradan gidiyorsa DPI atlatma gerekmez ve
+        // WinDivert tunel arayuzunde beklendigi gibi calismayabilir (olculdu: Mullvad acikken QUIC engeli
+        // tutmadi). Yalniz uyari: baglanti engellenmez.
+        public static string ActiveVpn()
+        {
+            try
+            {
+                foreach (var n in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (n.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+                    // Yalniz tum trafigi tasiyan bilinen VPN tunelleri. PPP (Turkiye'de yaygin PPPoE ile
+                    // modemsiz baglanti) ve "VPN" gecen LAN oyun araclari (Radmin VPN, Hamachi, ZeroTier) sayilmaz.
+                    string d = (n.Description + " " + n.Name).ToLowerInvariant();
+                    if (d.Contains("radmin") || d.Contains("hamachi") || d.Contains("zerotier")) continue;
+                    bool tunnel = d.Contains("wireguard") || d.Contains("wintun") || d.Contains("tap-windows") || d.Contains("openvpn") ||
+                        d.Contains("mullvad") || d.Contains("nordlynx") || d.Contains("protonvpn") || d.Contains("proton vpn") ||
+                        d.Contains("expressvpn") || d.Contains("surfshark") || d.Contains("windscribe") || d.Contains("cloudflare warp");
+                    if (!tunnel) continue;
+                    foreach (var a in n.GetIPProperties().UnicastAddresses)
+                        if (a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+                            return System.Text.RegularExpressions.Regex.Replace(n.Description, @"[\p{C}]", " ");   // kayda tek satir
+                }
+            }
+            catch (Exception) { }
+            return null;
+        }
+
+        // Tanilama: Discord, Roblox ve kiyas icin acik siteler; her biri icin kisa sonuc
+        // ("ok" ya da hata/zaman asimi). Gecerli sertifikayla gelen herhangi bir HTTP cevabi "ok".
+        public static readonly string[][] TestSites = {
+            new[] { "Discord", "https://discord.com/api/v10/gateway" },
+            new[] { "Discord gateway", "https://gateway.discord.gg/" },
+            new[] { "Discord CDN", "https://cdn.discordapp.com/" },
+            new[] { "Roblox", "https://www.roblox.com/" },
+            new[] { "Roblox CDN", "https://setup.rbxcdn.com/" },
+            new[] { "Google", "https://www.google.com/generate_204" },
+            new[] { "YouTube", "https://www.youtube.com/" },
+        };
+
+        public static string[] RunSiteTest()
+        {
+            var reqs = new List<HttpWebRequest>();
+            var tasks = new List<System.Threading.Tasks.Task<string>>();
+            foreach (var s in TestSites)
+            {
+                string url = s[1];
+                var req = (HttpWebRequest)WebRequest.Create(url);
+                req.Proxy = null; req.KeepAlive = false; req.AllowAutoRedirect = false;
+                req.Timeout = 6000; req.ReadWriteTimeout = 6000; req.UserAgent = "SwarlexEasyDpi";
+                reqs.Add(req);
+                tasks.Add(System.Threading.Tasks.Task.Factory.StartNew(() =>
+                {
+                    try { using (var r = (HttpWebResponse)req.GetResponse()) return "ok"; }
+                    catch (WebException ex)
+                    {
+                        var r = ex.Response as HttpWebResponse;
+                        if (r != null) { r.Close(); return "ok"; }
+                        return ex.Status.ToString();
+                    }
+                    catch (Exception ex) { return ex.GetType().Name; }
+                }, System.Threading.CancellationToken.None, System.Threading.Tasks.TaskCreationOptions.LongRunning, System.Threading.Tasks.TaskScheduler.Default));
+            }
+            try { System.Threading.Tasks.Task.WaitAll(tasks.ToArray(), 8000); } catch (AggregateException) { }
+            var res = new string[TestSites.Length];
+            for (int i = 0; i < res.Length; i++)
+            {
+                if (tasks[i].Status == System.Threading.Tasks.TaskStatus.RanToCompletion) res[i] = tasks[i].Result;
+                else { res[i] = "Timeout"; try { reqs[i].Abort(); } catch (Exception) { } }
+            }
+            return res;
         }
 
         void Raise(int my, State st, Info info)
@@ -730,6 +891,7 @@ namespace SwarlexEasyDpi
             {
                 if (my != gen) return;
                 current = st;
+                lastInfo = info ?? new Info();
                 var h = Changed;
                 if (h != null) h(st, info);
             }

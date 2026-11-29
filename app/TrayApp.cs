@@ -182,6 +182,8 @@ namespace SwarlexEasyDpi
             else if (lastResult == "uptodate") l.Add(new MenuItem { Glyph = "E895", Text = Strings.T("upToDateRow", Updater.Current), Check = true, Sub = sub, KeepOpen = true, Action = delegate { CheckUpdates(true); } });
             else if (lastResult == "error") l.Add(new MenuItem { Glyph = "E7BA", Text = Strings.T("checkFailedRow"), Sub = sub, KeepOpen = true, Action = delegate { CheckUpdates(true); } });
             else l.Add(new MenuItem { Glyph = "E895", Text = Strings.T("checkUpdates", Updater.Current), Sub = sub, KeepOpen = true, Action = delegate { CheckUpdates(true); } });
+            // Bağlanırken kapalı: ayar test sırasında değişir ve sonuç hiçbir ayarı anlatmaz. Son sonuç alt satırda (balon kaçabilir).
+            l.Add(new MenuItem { Glyph = "E721", Text = Strings.T(testing ? "siteTesting" : "siteTest"), Sub = lastTest, Disabled = testing || !ready || engine.Current == State.Connecting, KeepOpen = true, Action = SiteTest });
             l.Add(new MenuItem { Glyph = "E9D9", Text = Strings.T("diagnostics"), Action = OpenLog });
             l.Add(new MenuItem { Glyph = "E8BB", Text = Strings.T("exit"), Action = delegate { Shutdown(); if (Exit != null) Exit(); } });
             return l;
@@ -241,6 +243,53 @@ namespace SwarlexEasyDpi
         {
             int m = (int)(DateTime.Now - t).TotalMinutes;
             return m < 1 ? Strings.T("justNow") : m < 60 ? Strings.T("minutesAgo", m) : Strings.T("hoursAgo", m / 60);
+        }
+
+        bool testing;
+        string lastTest;   // son site testinin özeti (menüde)
+
+        // Tanilama: Discord/Roblox/Google/YouTube'a o anki ayarla baglanmayi dener; ozet balonda,
+        // ayrinti kayitta (Tanilama ile acilir; hata bildiriminde gonderilebilir).
+        void SiteTest()
+        {
+            if (testing) return;
+            testing = true;
+            flyout.RefreshMenu();
+            State st = engine.Current; Info inf = info;   // UI is parcaciginda yakala
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+              // beklenmeyen bir hata yonetici surecini dusurmesin; "test ediliyor" takili kalmasin
+              try
+              {
+                string[] res = Engine.RunSiteTest();
+                bool poisoned = Engine.DnsPoisoned();
+                string vpn = Engine.ActiveVpn();
+                var log = new System.Text.StringBuilder("Site testi (durum: " + st + (inf.Config != null ? ", ayar: " + inf.Config : "") +
+                    (inf.Dns != null ? ", DNS: " + inf.Dns : "") + ", sistem DNS'i zehirli: " + (poisoned ? "evet" : "hayir") +
+                    (vpn != null ? ", VPN: " + vpn : "") + ")");
+                var groups = new List<string>();
+                var seen = new Dictionary<string, bool>();
+                for (int i = 0; i < res.Length; i++)
+                {
+                    string name = Engine.TestSites[i][0];
+                    log.Append(Environment.NewLine + "    " + name + ": " + res[i]);
+                    string g = name.Split(' ')[0];
+                    bool ok = res[i] == "ok";
+                    if (!seen.ContainsKey(g)) { seen[g] = ok; groups.Add(g); } else seen[g] &= ok;
+                }
+                Log.Write(log.ToString());
+                var parts = new List<string>();
+                foreach (var g in groups) parts.Add(g + (seen[g] ? " ✓" : " ✗"));
+                string summary = string.Join("  ·  ", parts.ToArray()) + Environment.NewLine + Strings.T("siteDetails");
+                string shortSum = string.Join("  ", parts.ToArray());
+                Ui(delegate { testing = false; lastTest = shortSum; tray.Balloon(summary); flyout.RefreshMenu(); });
+              }
+              catch (Exception ex)
+              {
+                Log.Write("Site testi hatasi: " + ex);
+                Ui(delegate { testing = false; flyout.RefreshMenu(); });
+              }
+            });
         }
 
         void OpenLog()
