@@ -2,6 +2,16 @@
 
 All notable changes. Downloads: [Releases](https://github.com/swarlex/SwarlexEasyDpi/releases).
 
+## 1.1.3
+
+### Fixed
+- **Some sites did not open and Firefox said there was no internet** while it was on: GitHub's files and images,
+  reddit, and Firefox's connection check (all on Fastly, 3 hops away). GoodbyeDPI's automatic TTL was computed in an
+  8-bit number, so for a server 3 hops away 3 - 4 wrapped to 255 and was capped at 10: the fake packet reached the
+  server and broke the connection. It now gets TTL 2 there, and no fake is sent if none can stop before the server.
+  This was also the "delay": pages waited 10 s for the files that never came.
+- The connection check now also asks a Fastly server, so a setting that breaks such nearby servers is not shown green.
+
 ## 1.1.2
 
 ### Added

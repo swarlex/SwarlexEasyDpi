@@ -223,7 +223,10 @@ int tcp_get_auto_ttl(const uint8_t ttl, const uint8_t autottl1,
                      const uint8_t autottl2, const uint8_t minhops,
                      const uint8_t maxttl) {
     uint8_t nhops = 0;
-    uint8_t ttl_of_fake_packet = 0;
+    /* SwarlexEasyDpi: int. uint8_t iken nhops < autottl2 (or. 3 atlama, 3 - 4) 255'e tasiyor, maxttl ile 10
+     * oluyordu: sahte ClientHello 3 atlamadaki sunucuya (Fastly: GitHub dosyalari, reddit, Firefox'un
+     * baglanti denetimi) ulasip baglantiyi bozuyordu. */
+    int ttl_of_fake_packet = 0;
 
     if (ttl > 98 && ttl < 128) {
         nhops = 128 - ttl;
@@ -239,9 +242,15 @@ int tcp_get_auto_ttl(const uint8_t ttl, const uint8_t autottl1,
         return 0;
     }
 
-    ttl_of_fake_packet = nhops - autottl2;
+    ttl_of_fake_packet = (int)nhops - autottl2;
     if (ttl_of_fake_packet < autottl2 && nhops <= 9) {
-        ttl_of_fake_packet = nhops - autottl1 - trunc((autottl2 - autottl1) * ((float)nhops/10));
+        ttl_of_fake_packet = (int)nhops - autottl1 - (int)trunc((autottl2 - autottl1) * ((float)nhops/10));
+    }
+
+    /* otomatik TTL: sunucuya ulasmayacak bir TTL yoksa sahte paket gonderilmez. (autottl2 == 0: --min-ttl
+     * denetimi; orada donen deger yalniz "uzaklik yeterli" isaretidir ve nhops olmasi beklenir.) */
+    if (autottl2 && (ttl_of_fake_packet <= 0 || ttl_of_fake_packet >= nhops)) {
+        return 0;
     }
 
     if (maxttl && ttl_of_fake_packet > maxttl) {
@@ -249,4 +258,4 @@ int tcp_get_auto_ttl(const uint8_t ttl, const uint8_t autottl1,
     }
 
     return ttl_of_fake_packet;
-}
+}

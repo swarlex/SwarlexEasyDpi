@@ -10,6 +10,10 @@ namespace SwarlexEasyDpi
     static class Tests
     {
         static int fail;
+        [System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)] delegate int AutoTtlFn(int ttl);
+        [System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)] delegate int MinTtlFn(int ttl, int minhops);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr LoadLibraryEx(string path, IntPtr file, uint flags);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr module, string name);
         static void Check(string n, bool c) { Console.WriteLine((c ? "PASS " : "FAIL ") + n); if (!c) fail++; }
 
         [STAThread]
@@ -117,6 +121,20 @@ namespace SwarlexEasyDpi
 
             // uygulama ici motor (gdpi.dll): hatalar sureci kapatmamali, tekrar tekrar calisabilmeli
             Gdpi.DllPath = Path.GetFullPath(Path.Combine(outDir, @"..\gdpi\gdpi.dll"));
+            // otomatik TTL: sahte paket hicbir uzaklikta sunucuya ulasmamali (3 atlamada 255 -> 10 tasmasi olmasin)
+            IntPtr gm = LoadLibraryEx(Gdpi.DllPath, IntPtr.Zero, 0x100 | 0x800);
+            var autoTtl = (AutoTtlFn)System.Runtime.InteropServices.Marshal.GetDelegateForFunctionPointer(GetProcAddress(gm, "gdpi_test_auto_ttl"), typeof(AutoTtlFn));
+            bool ttlOk = true; var ttlLine = new List<string>();
+            foreach (int init in new[] { 64, 128 })
+                for (int hops = 1; hops <= 30; hops++)
+                {
+                    int fk = autoTtl(init - hops);
+                    if (fk < 0 || (fk > 0 && fk >= hops)) ttlOk = false;
+                    if (init == 64 && hops <= 8) ttlLine.Add(hops + ":" + fk);
+                }
+            Check("auto ttl never reaches the server (" + string.Join(" ", ttlLine) + ")", ttlOk && autoTtl(61) == 2);
+            var minTtl = (MinTtlFn)System.Runtime.InteropServices.Marshal.GetDelegateForFunctionPointer(GetProcAddress(gm, "gdpi_test_min_ttl"), typeof(MinTtlFn));
+            Check("--min-ttl check unchanged (far enough -> nonzero)", minTtl(64 - 6, 3) != 0 && minTtl(64 - 2, 3) == 0);
             int rcBad = Gdpi.Run(new[] { "goodbyedpi", "--port", "99999" });
             Check("engine: bad option returns code (" + rcBad + "), process alive", rcBad > 0);
             bool admin = new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);

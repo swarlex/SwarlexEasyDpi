@@ -416,7 +416,9 @@ namespace SwarlexEasyDpi
         // Bu ek uclarda gecerli sertifikayla gelen herhangi bir HTTP cevabi (404/403/204) yeterli.
         static readonly string[] DiscordProbes = { "https://gateway.discord.gg/", "https://cdn.discordapp.com/" };
         public static readonly string[] RobloxProbes = { "https://www.roblox.com/", "https://setup.rbxcdn.com/" };
-        const string GoogleProbe = "https://www.google.com/generate_204";
+        // Yakin sunucular: sahte paketi sunucuya ulastirip siteleri bozan bir ayari yakalar. Google ~4,
+        // Fastly (GitHub dosyalari, reddit, Firefox baglanti denetimi) ~3 atlama (olculdu; Istanbul'da da var).
+        static readonly string[] NearProbes = { "https://www.google.com/generate_204", "https://github.githubassets.com/" };
 
         internal struct ProbeResult
         {
@@ -439,7 +441,7 @@ namespace SwarlexEasyDpi
             if (full)
             {
                 foreach (var u in DiscordProbes) { urls.Add(u); kinds.Add(0); }
-                urls.Add(GoogleProbe); kinds.Add(1);
+                foreach (var u in NearProbes) { urls.Add(u); kinds.Add(1); }
                 foreach (var u in RobloxProbes) { urls.Add(u); kinds.Add(2); }
             }
             var reqs = new List<HttpWebRequest>();
