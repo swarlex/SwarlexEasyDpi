@@ -325,6 +325,9 @@ static HANDLE init(char *filter, UINT64 flags) {
     if (filter != INVALID_HANDLE_VALUE)
         return filter;
     errorcode = GetLastError();
+#ifdef GDPI_EMBED
+    gdpi_open_error = errorcode;   /* SwarlexEasyDpi: konsol yok; uygulama kodu kayda/panele yazar */
+#endif
     FormatMessage(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
                   FORMAT_MESSAGE_IGNORE_INSERTS,
                   NULL, errorcode, MAKELANGID(LANG_ENGLISH, SUBLANG_DEFAULT),

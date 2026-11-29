@@ -57,5 +57,10 @@
   "siteTest": "Siteleri test et",
   "siteTesting": "Test ediliyor…",
   "siteDetails": "Ayrıntı: Sağ tık > Tanılama",
-  "robloxWarn": "Roblox doğrulanamadı (Sağ tık > Siteleri test et)"
+  "robloxWarn": "Roblox doğrulanamadı (Sağ tık > Siteleri test et)",
+  "errDriverMissing": "Paket sürücüsü bulunamadı: antivirüs WinDivert64.sys dosyasını silmiş olabilir. Antivirüse istisna ekleyip tekrar açın.",
+  "errDriverBlocked": "Paket sürücüsü engellendi: antivirüs ya da oyun anti-hilesi (Vanguard/FACEIT). Onu kapatıp bilgisayarı yeniden başlatın.",
+  "errDriverConflict": "Başka bir DPI programı (GoodbyeDPI, zapret…) farklı bir sürücü yüklemiş. Onu kapatıp bilgisayarı yeniden başlatın.",
+  "errDriverCode": "Paket sürücüsü açılamadı (kod {0}). Sağ tık > Tanılama",
+  "errDriverBfe": "Windows'un ağ filtre hizmeti (Temel Filtreleme Altyapısı) kapalı. Hizmetler'den açıp bilgisayarı yeniden başlatın."
 }

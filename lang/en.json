@@ -57,5 +57,10 @@
   "siteTest": "Test sites",
   "siteTesting": "Testing…",
   "siteDetails": "Details: right-click > Diagnostics",
-  "robloxWarn": "Roblox not verified (right-click > Test sites)"
+  "robloxWarn": "Roblox not verified (right-click > Test sites)",
+  "errDriverMissing": "Packet driver not found: an antivirus may have removed WinDivert64.sys. Add an exception and start again.",
+  "errDriverBlocked": "Packet driver blocked: antivirus or a game anti-cheat (Vanguard/FACEIT). Close it and restart the PC.",
+  "errDriverConflict": "Another DPI tool (GoodbyeDPI, zapret…) loaded a different driver. Close it and restart the PC.",
+  "errDriverCode": "Packet driver could not be opened (code {0}). Right-click > Diagnostics",
+  "errDriverBfe": "Windows' network filter service (Base Filtering Engine) is off. Turn it on in Services and restart the PC."
 }

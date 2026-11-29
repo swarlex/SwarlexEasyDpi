@@ -25,6 +25,8 @@
 #include "windivert.h"
 
 static jmp_buf gdpi_jump;
+/* Son WinDivertOpen hatasi (goodbyedpi.c init, GDPI_EMBED); 0 = yok. gdpi_prepare sifirlar. */
+static volatile DWORD gdpi_open_error = 0;
 static volatile int gdpi_in_run = 0;
 static volatile int gdpi_exit_code = 0;
 /* Diger kaynak dosyalari da (dnsredir.c, uthash) -Dexit=gdpi_exit ile derlenir. */
@@ -86,7 +88,14 @@ __declspec(dllexport) void __cdecl gdpi_prepare(void)
     InitOnceExecuteOnce(&gdpi_once, gdpi_init_lock, NULL, NULL);
     EnterCriticalSection(&gdpi_lock);
     exiting = 0;
+    gdpi_open_error = 0;
     LeaveCriticalSection(&gdpi_lock);
+}
+
+/* Son calismada filtre (WinDivert) acilamadiysa Windows hata kodu, yoksa 0. */
+__declspec(dllexport) int __cdecl gdpi_open_error_code(void)
+{
+    return (int)gdpi_open_error;
 }
 
 /*
