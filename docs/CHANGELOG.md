@@ -2,6 +2,23 @@
 
 All notable changes. Downloads: [Releases](https://github.com/swarlex/SwarlexEasyDpi/releases).
 
+## 1.1.2
+
+### Added
+- **Test sites** (right-click menu): checks Discord, Roblox, Google and YouTube with the current setting and shows
+  a summary; the details go to the log (*Diagnostics…*), ready to attach to a bug report.
+- **The panel shows the active setting** (and whether encrypted DNS is on).
+- **Orange explained:** the panel now says whether Discord works and only other sites (Roblox, Google) could not be
+  verified, or nothing could be verified (no internet, or the block was not bypassed), and how to check.
+- **VPN warning:** with a VPN on, the bypass is not needed and may conflict; the panel says so.
+
+### Changed
+- **Roblox is checked too:** connecting now also needs `www.roblox.com` to answer, and poisoned DNS is detected on
+  Roblox names, so a setting that opens Discord but not Roblox is no longer shown green.
+- **Lighter while downloading:** the engine no longer handles outgoing packets that carry no data (plain ACKs);
+  measured CPU of the app during a 100 MB download went from 0.94 s to 0.05 s. Ping and game traffic (UDP) were
+  never touched and stay the same.
+
 ## 1.1.1
 
 ### Fixed

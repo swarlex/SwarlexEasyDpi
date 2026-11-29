@@ -80,7 +80,9 @@ namespace SwarlexEasyDpi
             // panel ve menu onizlemeleri (Turkce)
             var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
             var f = new Flyout();
-            f.SetState(State.On, new Info { Dns = "DoH" }); f.RenderTo(Path.Combine(outDir, "panel-on.png"), "panel");
+            f.SetState(State.On, new Info { Dns = "DoH", Config = Configs.List[0] }); f.RenderTo(Path.Combine(outDir, "panel-on.png"), "panel");
+            f.SetState(State.Unverified, new Info { Config = Configs.List[4], Partial = true, Vpn = "WireGuard" }); f.RenderTo(Path.Combine(outDir, "panel-partial.png"), "panel");
+            Check("tip partial", Flyout.Tip(State.Unverified, new Info { Partial = true }) == Strings.T("stOn") + " · " + Strings.T("subPartial") && Flyout.Tip(State.Unverified, new Info { Partial = true, Dns = "DoH" }).Length <= 63);
             f.SetState(State.Off, new Info()); f.RenderTo(Path.Combine(outDir, "panel-off.png"), "panel");
             f.SetState(State.Connecting, new Info { Try = 2, Total = 4 }); f.RenderTo(Path.Combine(outDir, "panel-connecting.png"), "panel");
             f.MenuItems = delegate
@@ -143,6 +145,10 @@ namespace SwarlexEasyDpi
             // dogrulama ucu (ag): sonuc yazilir, basarisizlik testi bozmaz (ag/VPN'e bagli)
             Engine.ConfigureNet();
             Console.WriteLine("  probe discord gateway (uygulama ici): " + (Engine.Probe() ? "200" : "basarisiz"));
+            var sites = Engine.RunSiteTest();
+            Check("site test: one result per site", sites.Length == Engine.TestSites.Length && sites.All(s => !string.IsNullOrEmpty(s)));
+            Console.WriteLine("  site test: " + string.Join(", ", Enumerable.Range(0, sites.Length).Select(i => Engine.TestSites[i][0] + "=" + sites[i])));
+            Console.WriteLine("  vpn: " + (Engine.ActiveVpn() ?? "(yok)"));
 
             Console.WriteLine(fail == 0 ? "ALL OK" : fail + " FAILED");
             return fail;

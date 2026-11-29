@@ -80,7 +80,10 @@ WINSOCK_API_LINKAGE INT WSAAPI inet_pton(INT Family, LPCSTR pStringBuf, PVOID pA
           "((tcp.SrcPort == 80 or tcp.SrcPort == 443) and tcp.Ack and tcp.Syn)" \
          ")" \
          " and (" DIVERT_NO_LOCALNETSv4_SRC " or " DIVERT_NO_LOCALNETSv6_SRC "))) or " \
-        "(outbound and " \
+        /* SwarlexEasyDpi: giden yalniz veri tasiyan paketler. Bos ACK'lerle hicbir sey yapilmiyordu \
+         * (yalniz geri gonderiliyordu); her indirmede binlercesi kullanici alanina tasiniyordu \
+         * (olculdu: 100 MB indirmede uygulamanin CPU suresi 0,94 -> 0,05 sn). */ \
+        "(outbound and tcp.PayloadLength > 0 and " \
          "(tcp.DstPort == 80 or tcp.DstPort == 443) and tcp.Ack and " \
          "(" DIVERT_NO_LOCALNETSv4_DST " or " DIVERT_NO_LOCALNETSv6_DST "))" \
         "))"

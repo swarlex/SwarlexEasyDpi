@@ -4,7 +4,7 @@
   "stConnecting": "Connecting…",
   "stError": "Error",
   "subOn": "DPI blocking is bypassed system-wide",
-  "subUnverified": "On, but the connection could not be verified",
+  "subUnverified": "Not verified: no internet, or block not bypassed",
   "subConnecting": "This can take a few seconds",
   "subTrying": "Finding a working setting ({0}/{1})",
   "subOff": "Click to turn on",
@@ -49,5 +49,13 @@
   "themeLightSub": "always light",
   "autoUpdate": "Check for updates automatically",
   "autoUpdateSub": "looks at GitHub every 6 hours",
-  "errStuck": "The engine did not stop; restart the app"
+  "errStuck": "The engine did not stop; restart the app",
+  "subPartial": "Discord works; some sites not verified",
+  "subUnverifiedHint": "Check: right-click > Test sites",
+  "cfgActive": "Setting: {0}",
+  "vpnOn": "VPN is on: not needed and may conflict",
+  "siteTest": "Test sites",
+  "siteTesting": "Testing…",
+  "siteDetails": "Details: right-click > Diagnostics",
+  "robloxWarn": "Roblox not verified (right-click > Test sites)"
 }
