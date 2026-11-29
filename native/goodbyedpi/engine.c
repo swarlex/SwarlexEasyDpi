@@ -120,6 +120,18 @@ __declspec(dllexport) int __cdecl gdpi_run(int argc, char *argv[])
     return rc;
 }
 
+/* Test: -5 / --auto-ttl varsayilanlariyla (1-4-10, en az 3 atlama) gelen TTL'e gore sahte paket TTL'i; 0 = gonderilmez. */
+__declspec(dllexport) int __cdecl gdpi_test_auto_ttl(int ttl)
+{
+    return tcp_get_auto_ttl((uint8_t)ttl, 1, 4, 3, 10);
+}
+
+/* Test: --min-ttl denetimi (otomatik TTL kapali): uzaklik >= min ise 0 disi. */
+__declspec(dllexport) int __cdecl gdpi_test_min_ttl(int ttl, int minhops)
+{
+    return tcp_get_auto_ttl((uint8_t)ttl, 0, 0, (uint8_t)minhops, 0);
+}
+
 __declspec(dllexport) void __cdecl gdpi_stop(void)
 {
     InitOnceExecuteOnce(&gdpi_once, gdpi_init_lock, NULL, NULL);
