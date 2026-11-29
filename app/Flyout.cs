@@ -253,7 +253,10 @@ namespace SwarlexEasyDpi
                     break;
                 case State.Error:
                     main = Strings.T("stError");
-                    sub = info.Error == "errStart" || info.Error == "errStopped" || info.Error == "errStuck" ? Strings.T(info.Error) : (info.Error ?? "");
+                    sub = info.Error == "errDriverCode" ? Strings.T("errDriverCode", info.Code)
+                        : info.Error == "errStart" || info.Error == "errStopped" || info.Error == "errStuck" ||
+                          info.Error == "errDriverMissing" || info.Error == "errDriverBlocked" || info.Error == "errDriverConflict" || info.Error == "errDriverBfe" ? Strings.T(info.Error)
+                        : (info.Error ?? "");
                     break;
                 default:
                     main = Strings.T("stOff"); sub = Strings.T("subOff"); break;

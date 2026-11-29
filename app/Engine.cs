@@ -255,7 +255,8 @@ namespace SwarlexEasyDpi
     {
         public int Try, Total;     // baglanirken: kacinci ayar
         public string Dns;         // DNS yonlendiriliyorsa sunucu adi
-        public string Error;       // dil anahtari (errStart / errStopped) ya da ham hata metni
+        public string Error;       // dil anahtari (errStart / errStopped / errDriver*) ya da ham hata metni
+        public int Code;           // errDriverCode: Windows hata kodu
         public string Config;      // acik/dogrulanmamis: calisan GoodbyeDPI ayari (panelde gosterilir)
         public bool Partial;       // dogrulanmamis: Discord'un tum uclari acik ama yakin siteler (Google) gecmedi
         public bool RobloxFail;    // acik: Discord ve siteler tamam, Roblox dogrulanamadi
@@ -604,6 +605,8 @@ namespace SwarlexEasyDpi
 
             int fallback = -1;   // Discord acik ama yakin siteler (Google) bozuk/dogrulanamadi: turuncu yedek
             int noRoblox = -1;   // Discord + Google tamam, Roblox degil: baska ayar Roblox'u da acmazsa bu
+            int driverErr = 0;   // WinDivert filtresi acilamadi: Windows hata kodu (panelde anlasilir sebep)
+            bool unloaded = false;
             for (int n = 0; n < order.Count; n++)
             {
                 int c = order[n];
@@ -612,7 +615,20 @@ namespace SwarlexEasyDpi
                 Log.Write("Deneniyor: " + Configs.Describe(c));
                 if (!StartConfig(my, c)) continue;
                 Thread.Sleep(1200); // WinDivert filtresi ~1 sn icinde devrede
-                if (!Running(my)) { Log.Write("goodbyedpi kapandi"); continue; }
+                if (!Running(my))
+                {
+                    if (!Alive(my)) return;   // yerine yeni bir baglanma gecti: hata kodu artik onun
+                    int oe = Gdpi.OpenError();
+                    Log.Write("goodbyedpi kapandi" + (oe != 0 ? " (WinDivert hata " + oe + ": " + new System.ComponentModel.Win32Exception(oe).Message + ")" : ""));
+                    if (oe == 0) continue;
+                    driverErr = oe;
+                    // baska bir programin farkli surumlu WinDivert surucusu yuklu: bir kez durdurup ayni ayari tekrar dene
+                    if (oe == 654 && !unloaded) { unloaded = true; UnloadForeignDriver(); n--; continue; }
+                    // surucunun kendisi acilamiyor: her ayarda ayni olur, digerlerini bosuna deneme
+                    if (DriverWide(oe)) break;
+                    continue;
+                }
+                driverErr = 0;   // surucu acildi (or. cakisma giderildi): onceki hata gecersiz
                 try { DnsFlushResolverCache(); } catch (Exception) { }
                 var r = Check(true);
                 if (!r.Ok)
@@ -646,7 +662,8 @@ namespace SwarlexEasyDpi
             // acik kal (internet yok ya da Discord kapali).
             if (!Alive(my)) return;
             int keep = fallback >= 0 ? fallback : settings.Config;
-            if (StartConfig(my, keep))
+            // surucu hatasi olsa da Discord'u acmis bir ayar varsa ona donulur
+            if ((driverErr == 0 || fallback >= 0) && StartConfig(my, keep))
             {
                 Thread.Sleep(1000);
                 string vpn = ActiveVpn();
@@ -661,7 +678,63 @@ namespace SwarlexEasyDpi
                     }
                 }
             }
-            Raise(my, State.Error, new Info { Error = "errStart" });
+            if (driverErr != 0) Log.Write("WinDivert surucusu acilamadi (" + driverErr + "): " + DriverHint(driverErr));
+            Raise(my, State.Error, driverErr != 0 ? new Info { Error = DriverErrorKey(driverErr), Code = driverErr } : new Info { Error = "errStart" });
+        }
+
+        // Surucu hata kodu -> panel metni (dil anahtari). 2/3: dosya yok (antivirus sildi), 5/577/1275: engellendi
+        // (antivirus, oyun anti-hilesi, Bellek Butunlugu), 654: baska bir programin farkli surumlu WinDivert'i.
+        public static string DriverErrorKey(int code)
+        {
+            switch (code)
+            {
+                case 2: case 3: return "errDriverMissing";
+                case 5: case 577: case 1275: return "errDriverBlocked";
+                case 654: return "errDriverConflict";
+                case 1753: return "errDriverBfe";   // Base Filtering Engine (Windows Guvenlik Duvari hizmeti) kapali
+                default: return "errDriverCode";
+            }
+        }
+
+        // Ayardan bagimsiz, surucunun kendisine ait hatalar: diger ayarlar da ayni sekilde basarisiz olur.
+        static bool DriverWide(int code) { return DriverErrorKey(code) != "errDriverCode"; }
+
+        static string DriverHint(int code)
+        {
+            switch (DriverErrorKey(code))
+            {
+                case "errDriverMissing": return "WinDivert64.sys yok; antivirus karantinaya almis olabilir";
+                case "errDriverBlocked": return "surucu engellendi: antivirus, oyun anti-hilesi (Vanguard/FACEIT) ya da Bellek Butunlugu";
+                case "errDriverConflict": return "baska bir programin farkli surumlu WinDivert surucusu yuklu (GoodbyeDPI/zapret vb.)";
+                case "errDriverBfe": return "Base Filtering Engine (BFE) hizmeti kapali";
+                default: return new System.ComponentModel.Win32Exception(code).Message;
+            }
+        }
+
+        // Baska bir DPI programindan kalan farkli surumlu WinDivert surucusunu durdurur (654). Kendi
+        // surucumuz bu noktada yuklu degil (filtre acilamadi).
+        static void UnloadForeignDriver()
+        {
+            foreach (string name in new[] { "WinDivert", "WinDivert14" })
+            {
+                try
+                {
+                    using (var sc = new System.ServiceProcess.ServiceController(name))
+                        if (sc.Status != System.ServiceProcess.ServiceControllerStatus.Stopped)
+                        {
+                            Log.Write("Cakisan WinDivert surucusu durduruluyor: " + name);
+                            sc.Stop();
+                            sc.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(5));
+                        }
+                }
+                catch (InvalidOperationException ex)
+                {
+                    // 1060: boyle bir hizmet yok (beklenen). Digerleri: durdurma reddedildi (or. baska program tutuyor)
+                    var w = ex.InnerException as System.ComponentModel.Win32Exception;
+                    if (w == null || w.NativeErrorCode != 1060) Log.Write("WinDivert surucusu durdurulamadi (" + name + "): " + ex.Message);
+                }
+                catch (Exception ex) { Log.Write("WinDivert surucusu durdurulamadi (" + name + "): " + ex.Message); }
+            }
         }
 
         // Ayari kaydeder ve "acik" bildirir; calisma dogrulama sirasinda olduyse false.
@@ -955,6 +1028,7 @@ namespace SwarlexEasyDpi
         static StopFn prepare;
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int DnsStartFn();
         static DnsStartFn dnsStart;
+        static DnsStartFn openError;   // gdpi_open_error_code: son WinDivertOpen hatasi
         static StopFn dnsStop;
 
         static void Load()
@@ -975,6 +1049,9 @@ namespace SwarlexEasyDpi
                 if (ds == IntPtr.Zero || dt == IntPtr.Zero) throw new EntryPointNotFoundException("gdpi.dll eksik (dns)");
                 dnsStart = (DnsStartFn)Marshal.GetDelegateForFunctionPointer(ds, typeof(DnsStartFn));
                 dnsStop = (StopFn)Marshal.GetDelegateForFunctionPointer(dt, typeof(StopFn));
+                IntPtr oe = GetProcAddress(m, "gdpi_open_error_code");
+                if (oe == IntPtr.Zero) throw new EntryPointNotFoundException("gdpi.dll eksik (open_error)");
+                openError = (DnsStartFn)Marshal.GetDelegateForFunctionPointer(oe, typeof(DnsStartFn));
                 module = m;
             }
         }
@@ -993,6 +1070,9 @@ namespace SwarlexEasyDpi
         // Sifreli DNS (dns.c): 0 ya da Windows hata kodu. Durdurma, calismiyorsa bir sey yapmaz.
         public static int DnsStart() { Load(); return dnsStart(); }
         public static void DnsStop() { var s = dnsStop; if (s != null) s(); }
+
+        // Son calismada filtre acilamadiysa Windows hata kodu (2, 5, 577, 654, 1275...), yoksa 0.
+        public static int OpenError() { var f = openError; return f != null ? f() : 0; }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr LoadLibraryEx(string path, IntPtr file, uint flags);
         [DllImport("kernel32.dll", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr module, string name);

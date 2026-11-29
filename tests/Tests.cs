@@ -86,6 +86,7 @@ namespace SwarlexEasyDpi
             var f = new Flyout();
             f.SetState(State.On, new Info { Dns = "DoH", Config = Configs.List[0] }); f.RenderTo(Path.Combine(outDir, "panel-on.png"), "panel");
             f.SetState(State.Unverified, new Info { Config = Configs.List[4], Partial = true, Vpn = "WireGuard" }); f.RenderTo(Path.Combine(outDir, "panel-partial.png"), "panel");
+            f.SetState(State.Error, new Info { Error = "errDriverBlocked" }); f.RenderTo(Path.Combine(outDir, "panel-error.png"), "panel");
             Check("tip partial", Flyout.Tip(State.Unverified, new Info { Partial = true }) == Strings.T("stOn") + " · " + Strings.T("subPartial") && Flyout.Tip(State.Unverified, new Info { Partial = true, Dns = "DoH" }).Length <= 63);
             f.SetState(State.Off, new Info()); f.RenderTo(Path.Combine(outDir, "panel-off.png"), "panel");
             f.SetState(State.Connecting, new Info { Try = 2, Total = 4 }); f.RenderTo(Path.Combine(outDir, "panel-connecting.png"), "panel");
@@ -143,6 +144,10 @@ namespace SwarlexEasyDpi
                 int rc1 = Gdpi.Run(new[] { "goodbyedpi", "-9", "--set-ttl", "7" });
                 int rc2 = Gdpi.Run(new[] { "goodbyedpi", "-5", "--set-ttl", "5" });
                 Check("engine: no admin -> filter open fails cleanly (" + rc1 + "," + rc2 + ")", rc1 == 1 && rc2 == 1);
+                Check("engine: WinDivert error code recorded (" + Gdpi.OpenError() + ")", Gdpi.OpenError() == 5);
+                Gdpi.Prepare();
+                Check("engine: prepare resets the error code", Gdpi.OpenError() == 0);
+                Check("driver error keys", Engine.DriverErrorKey(2) == "errDriverMissing" && Engine.DriverErrorKey(1275) == "errDriverBlocked" && Engine.DriverErrorKey(654) == "errDriverConflict" && Engine.DriverErrorKey(1753) == "errDriverBfe" && Engine.DriverErrorKey(87) == "errDriverCode" && Strings.T("errDriverCode", 87).Contains("87"));
                 var run = new GdpiRun(Configs.Args(0));
                 var finished = new System.Threading.ManualResetEvent(false);
                 run.Finished += delegate { finished.Set(); };

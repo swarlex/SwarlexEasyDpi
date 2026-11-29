@@ -2,6 +2,16 @@
 
 All notable changes. Downloads: [Releases](https://github.com/swarlex/SwarlexEasyDpi/releases).
 
+## 1.1.4
+
+### Fixed
+- **"Could not start" now says why.** When the packet driver (WinDivert) cannot be opened, the panel names the
+  cause and what to do: the driver file was removed (antivirus), the driver is blocked (antivirus, a game
+  anti-cheat such as Vanguard/FACEIT), or another DPI tool loaded a different driver version. The Windows error code
+  is written to the log; before, the log only said the engine stopped.
+- **Driver left by another DPI tool:** it is stopped once and the start is retried, instead of failing.
+- When the driver cannot be opened, the other settings are no longer tried one by one (they would all fail the same way).
+
 ## 1.1.3
 
 ### Fixed
