@@ -2,6 +2,26 @@
 
 All notable changes. Downloads: [Releases](https://github.com/swarlex/SwarlexEasyDpi/releases).
 
+## 1.1.5
+
+### Added
+- **Setting** (right-click): *Automatic* (recommended) or one fixed setting - Balanced, Strong or Legacy, each with or
+  without encrypted DNS - for networks where the automatic choice does not fit.
+- **Encrypted DNS provider:** Cloudflare (default), Google, AdGuard (also blocks ads), Quad9 or OpenDNS.
+- **Troubleshooting:** *Defender exclusion* (so Windows Defender does not remove the packet driver) and *Repair
+  internet* (removes the driver, clears the DNS cache, reconnects).
+- **LAN sharing** (Preferences, off by default): phones and consoles on the same network can use this PC as a proxy
+  (Wi-Fi > Proxy > Manual, or automatic with the PAC address shown in the menu). Their connections leave from this PC,
+  so the bypass and encrypted DNS apply to them too. Only devices on the local network are accepted; the proxy
+  only reaches public IPv4 addresses on web ports (never this PC or the local network). Sharing stays tied to the
+  network it was turned on in and does not reopen by itself elsewhere; on a network Windows marks as *Public* it warns
+  that phones will be blocked.
+
+### Fixed
+- **Encrypted DNS did not start on the first try** when it was the first setting (for example when the provider's DNS
+  is poisoned): it and the engine loaded the driver at the same time and one failed (1058), silently falling back to
+  the provider's DNS. It is now started first.
+
 ## 1.1.4
 
 ### Fixed

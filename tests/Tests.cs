@@ -34,8 +34,8 @@ namespace SwarlexEasyDpi
             Check("portable: data not next to exe", Paths.Portable && !Paths.Dir.StartsWith(AppDomain.CurrentDomain.BaseDirectory, StringComparison.OrdinalIgnoreCase) &&
                 Paths.Dir.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), StringComparison.OrdinalIgnoreCase));
             Check("portable: admin-only ACL is protected", Paths.AdminOnly().AreAccessRulesProtected && Paths.AdminOnly().GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Count == 2);
-            string winTemp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp") + "\\";
-            Check("portable: engine dir in Windows\\Temp, not next to exe", Paths.Bin.StartsWith(winTemp, StringComparison.OrdinalIgnoreCase) && Paths.GdpiDll.StartsWith(Paths.Bin));
+            // motor dosyalari yalniz yoneticinin yazabildigi veri klasorunde (WindowsTemp degil: oraya herkes klasor acabilir)
+            Check("portable: engine dir inside the admin-only data dir", Paths.Bin.StartsWith(Paths.Dir + "\\", StringComparison.OrdinalIgnoreCase) && Paths.GdpiDll.StartsWith(Paths.Bin));
 #else
             Check("installed: Program Files", !Paths.Portable && Paths.Bin.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), StringComparison.OrdinalIgnoreCase));
 #endif
@@ -50,7 +50,9 @@ namespace SwarlexEasyDpi
                 }
                 Check("config " + i + " valid: " + Configs.List[i], ok);
             }
-            Check("first config has no DNS redirect", Configs.DnsName(0) == null);
+            Check("first config has no DNS redirect", Configs.DnsName(0, 0) == null);
+            Check("doh provider names", Configs.DnsName(1, 2) == "DoH (AdGuard)" && Configs.DnsProviders.Length == 5);
+            Check("manual setting names", Configs.NameKey(0) == "cfgBalanced" && Configs.NameKey(3) == "cfgStrong" && Configs.NameKey(5) == "cfgLegacy");
             Check("no Yandex 1253", !Configs.List.Any(c => c.Contains("1253")));
             Check("no easydpi port-1111 bug", !Configs.List.Any(c => c.Contains("--dnsv6-port 1111")));
             Check("quote", Engine.Quote(@"C:\Program Files\x.exe") == @"""C:\Program Files\x.exe""" && Engine.Quote("ab") == "ab");
@@ -147,6 +149,10 @@ namespace SwarlexEasyDpi
                 Check("engine: WinDivert error code recorded (" + Gdpi.OpenError() + ")", Gdpi.OpenError() == 5);
                 Gdpi.Prepare();
                 Check("engine: prepare resets the error code", Gdpi.OpenError() == 0);
+                bool provOk = !Gdpi.SetDnsProvider(-1) && !Gdpi.SetDnsProvider(5);   // gecersizler yok sayilir
+                for (int p = 0; p < 5; p++) provOk &= Gdpi.SetDnsProvider(p);
+                Gdpi.SetDnsProvider(0);
+                Check("dns provider: valid accepted, invalid ignored", provOk);
                 Check("driver error keys", Engine.DriverErrorKey(2) == "errDriverMissing" && Engine.DriverErrorKey(1275) == "errDriverBlocked" && Engine.DriverErrorKey(654) == "errDriverConflict" && Engine.DriverErrorKey(1753) == "errDriverBfe" && Engine.DriverErrorKey(87) == "errDriverCode" && Strings.T("errDriverCode", 87).Contains("87"));
                 var run = new GdpiRun(Configs.Args(0));
                 var finished = new System.Threading.ManualResetEvent(false);
@@ -172,6 +178,63 @@ namespace SwarlexEasyDpi
             Check("site test: one result per site", sites.Length == Engine.TestSites.Length && sites.All(s => !string.IsNullOrEmpty(s)));
             Console.WriteLine("  site test: " + string.Join(", ", Enumerable.Range(0, sites.Length).Select(i => Engine.TestSites[i][0] + "=" + sites[i])));
             Console.WriteLine("  vpn: " + (Engine.ActiveVpn() ?? "(yok)"));
+
+            // LAN paylasimi (yonetici gerekmez): PAC, CONNECT tuneli, duz HTTP; yerel ag / bu bilgisayar reddedilir
+            string lanErr;
+            var lan = LanShare.Start(out lanErr);
+            if (lan == null) Console.WriteLine("  (LAN paylasimi: yerel ag yok (" + lanErr + "), atlandi)");
+            else
+            {
+                using (lan)
+                {
+                    Func<string, string> ask = delegate(string req)
+                    {
+                        try
+                        {
+                            using (var c = new System.Net.Sockets.TcpClient())
+                            {
+                                c.Connect(lan.Address, lan.Port);
+                                c.ReceiveTimeout = 15000;
+                                var st = c.GetStream();
+                                byte[] b = System.Text.Encoding.ASCII.GetBytes(req);
+                                st.Write(b, 0, b.Length);
+                                // CONNECT: ilk cevap yeter (tunel acik kalir); digerleri: kapanana kadar oku
+                                var buf = new byte[8192]; int len = 0, n;
+                                while (len < buf.Length && (n = st.Read(buf, len, buf.Length - len)) > 0)
+                                {
+                                    len += n;
+                                    if (req.StartsWith("CONNECT")) break;
+                                }
+                                return System.Text.Encoding.ASCII.GetString(buf, 0, len);
+                            }
+                        }
+                        catch (Exception ex) { return "ERR " + ex.Message; }
+                    };
+                    string pac = ask("GET /proxy.pac HTTP/1.1\r\nHost: x\r\n\r\n");
+                    Check("lan: PAC points to " + lan.ProxyText, pac.StartsWith("HTTP/1.1 200") && pac.Contains("PROXY " + lan.ProxyText));
+                    Check("lan: CONNECT discord.com:443 tunnels", ask("CONNECT discord.com:443 HTTP/1.1\r\nHost: discord.com:443\r\n\r\n").StartsWith("HTTP/1.1 200 Connection Established"));
+                    Check("lan: plain HTTP forwarded", ask("GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n").StartsWith("HTTP/1.1 200"));
+                    Check("lan: this PC refused", ask("CONNECT 127.0.0.1:80 HTTP/1.1\r\n\r\n").StartsWith("HTTP/1.1 403") &&
+                                                 ask("CONNECT " + lan.Address + ":" + lan.Port + " HTTP/1.1\r\n\r\n").StartsWith("HTTP/1.1 403"));
+                    Check("lan: local network refused", ask("CONNECT 192.168.1.1:80 HTTP/1.1\r\n\r\n").StartsWith("HTTP/1.1 403") &&
+                                                       ask("GET http://10.0.0.1/ HTTP/1.1\r\nHost: 10.0.0.1\r\n\r\n").StartsWith("HTTP/1.1 403") &&
+                                                       ask("CONNECT localhost:80 HTTP/1.1\r\n\r\n").StartsWith("HTTP/1.1 403"));
+                    Check("lan: garbage rejected", ask("HELLO\r\n\r\n").StartsWith("HTTP/1.1 400"));
+                    Check("lan: this PC's own addresses recognised", LanShare.IsLocalMachine(lan.Address) && !LanShare.IsLocalMachine(System.Net.IPAddress.Parse("1.1.1.1")));
+                    Check("lan: non-web port refused (SMTP)", ask("CONNECT smtp.gmail.com:25 HTTP/1.1\r\n\r\n").StartsWith("HTTP/1.1 403"));
+                    Check("lan: IPv6 target refused", !ask("CONNECT [2606:4700:4700::1111]:443 HTTP/1.1\r\n\r\n").StartsWith("HTTP/1.1 200"));
+                    // tarayici gibi: HTTPS istegi proxy uzerinden sonuna kadar (TLS tunel icinde)
+                    string viaProxy;
+                    try
+                    {
+                        var wr = (System.Net.HttpWebRequest)System.Net.WebRequest.Create("https://discord.com/api/v10/gateway");
+                        wr.Proxy = new System.Net.WebProxy(lan.Address.ToString(), lan.Port); wr.Timeout = 15000;
+                        using (var resp = (System.Net.HttpWebResponse)wr.GetResponse()) viaProxy = ((int)resp.StatusCode).ToString();
+                    }
+                    catch (Exception ex) { viaProxy = ex.Message; }
+                    Check("lan: HTTPS through the proxy (" + viaProxy + ")", viaProxy == "200");
+                }
+            }
 
             Console.WriteLine(fail == 0 ? "ALL OK" : fail + " FAILED");
             return fail;

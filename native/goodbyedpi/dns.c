@@ -2,7 +2,8 @@
  * SwarlexEasyDpi: sifreli DNS (DNS-over-HTTPS), sistem DNS ayarina dokunmadan.
  *
  * Disari giden duz DNS sorgulari (UDP 53) WinDivert ile yakalanir, sorgu oldugu gibi
- * https://1.1.1.1/dns-query'ye (yedek: 1.0.0.1, 8.8.8.8) HTTPS ile yollanir ve gelen cevap,
+ * secilen saglayiciya (varsayilan https://1.1.1.1/dns-query, yedek 1.0.0.1, 8.8.8.8; bkz. dns_table)
+ * HTTPS ile yollanir ve gelen cevap,
  * sanki DNS sunucusundan gelmis gibi geri enjekte edilir. Boylece ISS'nin zehirli DNS
  * cevaplari kullanilmaz ve sorgular sifreli gider. DoH sunucusuna IP ile baglanilir: kendi
  * adini cozmek icin DNS gerekmez (dongu olmaz).
@@ -55,7 +56,28 @@ static volatile LONG dns_jobs = 0;
 static volatile LONG dns_good = 0;          /* son calisan sunucu */
 static volatile LONG dns_fails = 0;         /* ust uste basarisiz sorgu */
 static volatile LONG64 dns_down_until = 0;  /* GetTickCount64: o zamana kadar DoH atlanir (0 = acik) */
-static const wchar_t *dns_servers[] = { L"1.1.1.1", L"1.0.0.1", L"8.8.8.8" };
+/* Saglayicilar (IP ile: sertifikalarinda IP adresi var, ad cozmek gerekmez). dns_set_provider ile secilir;
+ * yalniz dizin degisir, dizgiler sabit: suren isler yarim kalmis bir adres okuyamaz. */
+static const wchar_t *const dns_table[][3] = {
+    { L"1.1.1.1", L"1.0.0.1", L"8.8.8.8" },               /* 0 Cloudflare (yedek Google) */
+    { L"8.8.8.8", L"8.8.4.4", NULL },                     /* 1 Google */
+    { L"94.140.14.14", L"94.140.15.15", NULL },           /* 2 AdGuard (reklam engeller) */
+    { L"9.9.9.9", L"149.112.112.112", NULL },             /* 3 Quad9 */
+    { L"208.67.222.222", L"208.67.220.220", NULL },       /* 4 OpenDNS */
+};
+#define DNS_PROVIDERS ((int)(sizeof(dns_table) / sizeof(dns_table[0])))
+static volatile LONG dns_provider = 0;
+
+static int dns_count(int p) { return dns_table[p][2] ? 3 : 2; }
+
+/* Bir sonraki sorgudan itibaren gecerli. 1 = kabul edildi, 0 = gecersiz deger (yok sayildi). */
+__declspec(dllexport) int __cdecl dns_set_provider(int p)
+{
+    if (p < 0 || p >= DNS_PROVIDERS) return 0;
+    InterlockedExchange(&dns_provider, p);
+    InterlockedExchange(&dns_good, 0);
+    return 1;
+}
 
 static void ctx_release(dns_ctx_t *c)
 {
@@ -72,6 +94,9 @@ static int dns_open_session(void)
     if (!s) return (int)GetLastError();
     /* ad cozme yok (IP), baglanti/gonderme 1.5 sn, alma 2 sn: bir sunucu en kotu ~5 sn */
     WinHttpSetTimeouts(s, 0, 1500, 1500, 2000);
+    /* HTTP/2: Quad9 DoH'u HTTP/1.1 ile cevaplamiyor (505). Windows 10 1607+; eski surumde yok sayilir. */
+    DWORD h2 = 0x1;   /* WINHTTP_PROTOCOL_FLAG_HTTP2 */
+    WinHttpSetOption(s, 133 /* WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL */, &h2, sizeof(h2));
     if (InterlockedCompareExchangePointer((PVOID *)&dns_session, s, NULL) != NULL) WinHttpCloseHandle(s);
     return 0;
 }
@@ -88,10 +113,11 @@ static int is_standard_query(const UINT8 *q, UINT len)
  * -2: DoH cevap verdi ama yerel olabilecek bir ad (NXDOMAIN/REFUSED/SERVFAIL): sistem DNS'i denesin. */
 static int doh_query(const UINT8 *q, int qlen, UINT8 *out, int cap)
 {
+    int p = (int)dns_provider, cnt = dns_count(p);   /* bu sorgu boyunca ayni saglayici */
     for (int k = 0; k < 2; k++) {
-        int i = (int)((dns_good + k) % 3);
+        int i = (int)((dns_good + k) % cnt);
         int n = -1;
-        HINTERNET c = WinHttpConnect(dns_session, dns_servers[i], INTERNET_DEFAULT_HTTPS_PORT, 0);
+        HINTERNET c = WinHttpConnect(dns_session, dns_table[p][i], INTERNET_DEFAULT_HTTPS_PORT, 0);
         if (!c) continue;
         HINTERNET r = WinHttpOpenRequest(c, L"POST", L"/dns-query", NULL, WINHTTP_NO_REFERER,
                                          WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
