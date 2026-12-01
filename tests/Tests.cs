@@ -179,6 +179,63 @@ namespace SwarlexEasyDpi
             Console.WriteLine("  site test: " + string.Join(", ", Enumerable.Range(0, sites.Length).Select(i => Engine.TestSites[i][0] + "=" + sites[i])));
             Console.WriteLine("  vpn: " + (Engine.ActiveVpn() ?? "(yok)"));
 
+            // LAN paylasimi (yonetici gerekmez): PAC, CONNECT tuneli, duz HTTP; yerel ag / bu bilgisayar reddedilir
+            string lanErr;
+            var lan = LanShare.Start(out lanErr);
+            if (lan == null) Console.WriteLine("  (LAN paylasimi: yerel ag yok (" + lanErr + "), atlandi)");
+            else
+            {
+                using (lan)
+                {
+                    Func<string, string> ask = delegate(string req)
+                    {
+                        try
+                        {
+                            using (var c = new System.Net.Sockets.TcpClient())
+                            {
+                                c.Connect(lan.Address, lan.Port);
+                                c.ReceiveTimeout = 15000;
+                                var st = c.GetStream();
+                                byte[] b = System.Text.Encoding.ASCII.GetBytes(req);
+                                st.Write(b, 0, b.Length);
+                                // CONNECT: ilk cevap yeter (tunel acik kalir); digerleri: kapanana kadar oku
+                                var buf = new byte[8192]; int len = 0, n;
+                                while (len < buf.Length && (n = st.Read(buf, len, buf.Length - len)) > 0)
+                                {
+                                    len += n;
+                                    if (req.StartsWith("CONNECT")) break;
+                                }
+                                return System.Text.Encoding.ASCII.GetString(buf, 0, len);
+                            }
+                        }
+                        catch (Exception ex) { return "ERR " + ex.Message; }
+                    };
+                    string pac = ask("GET /proxy.pac HTTP/1.1\r\nHost: x\r\n\r\n");
+                    Check("lan: PAC points to " + lan.ProxyText, pac.StartsWith("HTTP/1.1 200") && pac.Contains("PROXY " + lan.ProxyText));
+                    Check("lan: CONNECT discord.com:443 tunnels", ask("CONNECT discord.com:443 HTTP/1.1\r\nHost: discord.com:443\r\n\r\n").StartsWith("HTTP/1.1 200 Connection Established"));
+                    Check("lan: plain HTTP forwarded", ask("GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n").StartsWith("HTTP/1.1 200"));
+                    Check("lan: this PC refused", ask("CONNECT 127.0.0.1:80 HTTP/1.1\r\n\r\n").StartsWith("HTTP/1.1 403") &&
+                                                 ask("CONNECT " + lan.Address + ":" + lan.Port + " HTTP/1.1\r\n\r\n").StartsWith("HTTP/1.1 403"));
+                    Check("lan: local network refused", ask("CONNECT 192.168.1.1:80 HTTP/1.1\r\n\r\n").StartsWith("HTTP/1.1 403") &&
+                                                       ask("GET http://10.0.0.1/ HTTP/1.1\r\nHost: 10.0.0.1\r\n\r\n").StartsWith("HTTP/1.1 403") &&
+                                                       ask("CONNECT localhost:80 HTTP/1.1\r\n\r\n").StartsWith("HTTP/1.1 403"));
+                    Check("lan: garbage rejected", ask("HELLO\r\n\r\n").StartsWith("HTTP/1.1 400"));
+                    Check("lan: this PC's own addresses recognised", LanShare.IsLocalMachine(lan.Address) && !LanShare.IsLocalMachine(System.Net.IPAddress.Parse("1.1.1.1")));
+                    Check("lan: non-web port refused (SMTP)", ask("CONNECT smtp.gmail.com:25 HTTP/1.1\r\n\r\n").StartsWith("HTTP/1.1 403"));
+                    Check("lan: IPv6 target refused", !ask("CONNECT [2606:4700:4700::1111]:443 HTTP/1.1\r\n\r\n").StartsWith("HTTP/1.1 200"));
+                    // tarayici gibi: HTTPS istegi proxy uzerinden sonuna kadar (TLS tunel icinde)
+                    string viaProxy;
+                    try
+                    {
+                        var wr = (System.Net.HttpWebRequest)System.Net.WebRequest.Create("https://discord.com/api/v10/gateway");
+                        wr.Proxy = new System.Net.WebProxy(lan.Address.ToString(), lan.Port); wr.Timeout = 15000;
+                        using (var resp = (System.Net.HttpWebResponse)wr.GetResponse()) viaProxy = ((int)resp.StatusCode).ToString();
+                    }
+                    catch (Exception ex) { viaProxy = ex.Message; }
+                    Check("lan: HTTPS through the proxy (" + viaProxy + ")", viaProxy == "200");
+                }
+            }
+
             Console.WriteLine(fail == 0 ? "ALL OK" : fail + " FAILED");
             return fail;
         }

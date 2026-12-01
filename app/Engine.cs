@@ -176,6 +176,8 @@ namespace SwarlexEasyDpi
         public bool KeepIcon = true;      // simge saatin yaninda (^ okunun arkasinda degil)
         public int Dns = 0;               // sifreli DNS saglayicisi (Configs.DnsProviders)
         public int Mode = -1;             // -1 otomatik; >= 0 yalniz bu ayar (Configs.List)
+        public bool LanShare;             // LAN paylasimi (telefon/konsol proxy), varsayilan kapali
+        public string LanNet;             // paylasimin acildigi ag (agecidi MAC); baska agda kendiliginden acilmaz
         const int Version = 6;            // ayar listesi degisince eski indeks gecersiz (6: otomatik TTL, 6 ayar)
 
         public static Settings Load()
@@ -210,6 +212,8 @@ namespace SwarlexEasyDpi
                 if (kv.TryGetValue("keep_icon", out v)) s.KeepIcon = v != "0";
                 if (kv.TryGetValue("dns", out v) && int.TryParse(v, out n) && n >= 0 && n < Configs.DnsProviders.Length) s.Dns = n;
                 if (kv.TryGetValue("mode", out v) && int.TryParse(v, out n) && n >= -1 && n < Configs.List.Length) s.Mode = n;
+                if (kv.TryGetValue("lan", out v)) s.LanShare = v == "1";
+                if (kv.TryGetValue("lan_net", out v) && System.Text.RegularExpressions.Regex.IsMatch(v, "^[0-9A-F]{2}(-[0-9A-F]{2}){5}$")) s.LanNet = v;
                 if (migrated) s.Save();   // yeni bicimde, okunan tercihlerle birlikte
             }
             catch (Exception ex) { Log.Write("Ayarlar okunamadi: " + ex.Message); }
@@ -254,6 +258,8 @@ namespace SwarlexEasyDpi
                         "keep_icon=" + (KeepIcon ? "1" : "0") + Environment.NewLine +
                         "dns=" + Dns + Environment.NewLine +
                         "mode=" + Mode + Environment.NewLine +
+                        "lan=" + (LanShare ? "1" : "0") + Environment.NewLine +
+                        (LanNet != null ? "lan_net=" + LanNet + Environment.NewLine : "") +
                         (Lang != null ? "lang=" + Lang + Environment.NewLine : ""), Encoding.UTF8);
                 }
             }

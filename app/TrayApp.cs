@@ -63,7 +63,9 @@ namespace SwarlexEasyDpi
             netTimer.Tick += delegate
             {
                 netTimer.Stop();
-                if (!ready || !settings.AutoConnect) return;
+                if (!ready) return;
+                if (settings.LanShare) CheckLanAddress();   // ag degisti: LAN adresi degistiyse paylasim yeni adreste
+                if (!settings.AutoConnect) return;
                 if (engine.Current == State.Connecting) { netTimer.Start(); return; } // baglanti bitince yeniden dene
                 if (engine.Active) ThreadPool.QueueUserWorkItem(delegate { if (!exiting) engine.Recheck(); });
             };
@@ -142,7 +144,7 @@ namespace SwarlexEasyDpi
                 Engine.StopForeign();      // eski GoodbyeDPI servisi WinDivert'i tutmasin
                 Engine.InstallBinaries();
                 bool auto = !Paths.Portable && AutostartEnabled();
-                Ui(delegate { autostart = auto; ready = true; starting = false; });
+                Ui(delegate { autostart = auto; ready = true; starting = false; if (settings.LanShare) StartLan(false); });
             }
             catch (Exception ex)
             {
@@ -189,6 +191,9 @@ namespace SwarlexEasyDpi
             else l.Add(new MenuItem { Glyph = "E895", Text = Strings.T("checkUpdates", Updater.Current), Sub = sub, KeepOpen = true, Action = delegate { CheckUpdates(true); } });
             // Bağlanırken kapalı: ayar test sırasında değişir ve sonuç hiçbir ayarı anlatmaz. Son sonuç alt satırda (balon kaçabilir).
             l.Add(new MenuItem { Glyph = "E721", Text = Strings.T(testing ? "siteTesting" : "siteTest"), Sub = lastTest, Disabled = testing || !ready || engine.Current == State.Connecting, KeepOpen = true, Action = SiteTest });
+            // LAN paylasimi aciksa: telefon/konsola girilecek adres (tiklayinca panoya)
+            if (lan != null)
+                l.Add(new MenuItem { Glyph = "E8EA", Text = Strings.T("lanRow", lan.ProxyText), Sub = "PAC: " + lan.PacUrl, KeepOpen = true, Action = CopyLanAddress });
             l.Add(new MenuItem { Glyph = "E9D9", Text = Strings.T("diagnostics"), Action = OpenLog });
             l.Add(new MenuItem { Glyph = "E8BB", Text = Strings.T("exit"), Action = delegate { Shutdown(); if (Exit != null) Exit(); } });
             return l;
@@ -216,6 +221,8 @@ namespace SwarlexEasyDpi
                 l.Add(new MenuItem { Text = Strings.T("startWithWindows"), Sub = Strings.T("startWithWindowsSub"), Check = autostart, Disabled = !ready, KeepOpen = true, Action = ToggleAutostart });
             l.Add(new MenuItem { Text = Strings.T("keepIcon"), Sub = Strings.T("keepIconSub"), Check = settings.KeepIcon, KeepOpen = true,
                 Action = delegate { settings.KeepIcon = !settings.KeepIcon; settings.Save(); tray.SetPromoted(settings.KeepIcon); } });
+            l.Add(new MenuItem { Text = Strings.T("lanShare"), Sub = lan != null ? Strings.T("lanShareSubOn", lan.ProxyText) : Strings.T("lanShareSub"),
+                Check = settings.LanShare, Disabled = !ready || lanBusy, KeepOpen = true, Action = ToggleLan });
             l.Add(MenuItem.Line());
             l.Add(new MenuItem { Text = Strings.T("animation"), Sub = Strings.T("animationSub"), Check = settings.Animation, KeepOpen = true,
                 Action = delegate { settings.Animation = !settings.Animation; settings.Save(); flyout.Animate = settings.Animation; } });
@@ -456,6 +463,131 @@ namespace SwarlexEasyDpi
             });
         }
 
+        // ---------------------------------------------------------------- LAN paylasimi
+
+        LanShare lan;          // acikken proxy (UI is parcaciginda atanir; kapanista Interlocked ile alinir)
+        bool lanBusy;          // acma arka planda suruyor
+        string lanWarnedNet;   // "baska ag" uyarisi bu ag icin verildi mi
+        // Butun acma/kapama ve guvenlik duvari isleri bu kilit altinda, sirayla; lanGen her acma/kapamada artar:
+        // gec kalan bir "kurali sil" isi sonradan acilan paylasimin kuralini silmesin.
+        readonly object lanOp = new object();
+        int lanGen;
+
+        void ToggleLan()
+        {
+            if (lanBusy) return;
+            if (lan != null || settings.LanShare)
+            {
+                settings.LanShare = false; settings.Save();
+                StopLan();
+                flyout.RefreshMenu();
+            }
+            else StartLan(true);
+        }
+
+        // Arka planda: guvenlik duvari kurali (dinlemeden once), dinleme, agin kimligi ve turu.
+        // userAsked: kullanici acti; sonuc balonla soylenir, ayar ve ag kimligi yalniz basariliysa kaydedilir.
+        // Kendiliginden (baslangic, ag degisimi): yalniz kullanicinin actigi agda (agecidi MAC) acilir.
+        void StartLan(bool userAsked)
+        {
+            if (lan != null || lanBusy || exiting) return;
+            lanBusy = true;
+            int gen = Interlocked.Increment(ref lanGen);
+            flyout.RefreshMenu();
+            string savedNet = settings.LanNet;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                LanShare l = null; string err = null, net = null, category = null;
+                lock (lanOp)
+                {
+                    try
+                    {
+                        var li = LanShare.FindLan();
+                        net = LanShare.NetworkId(li);
+                        if (li == null) err = "noLan";
+                        else if (!userAsked && savedNet == null) err = "otherNet";           // hicbir aga baglanmamis
+                        else if (!userAsked && net == null) err = "unknownNet";              // ARP henuz cevap vermedi
+                        else if (!userAsked && net != savedNet) err = "otherNet";
+                        else if (!LanShare.AllowFirewall()) err = "firewall";
+                        else
+                        {
+                            l = LanShare.Start(li, out err);
+                            string o;
+                            if (l != null && RunPowerShell("(Get-NetConnectionProfile -InterfaceAlias $env:SEDPI_PATH -EA SilentlyContinue).NetworkCategory", li.Name, out o) == 0) category = o;
+                        }
+                    }
+                    catch (Exception ex) { err = ex.Message; Log.Write("LAN paylasimi acilamadi: " + ex); }
+                    // kapanis ya da arada kapatma/yeniden acma: bu sonuc gecersiz, kendi kuralini kendisi kaldirir
+                    if (l != null && (exiting || gen != Volatile.Read(ref lanGen))) { l.Dispose(); l = null; err = "cancelled"; }
+                    if (l == null && gen == Volatile.Read(ref lanGen)) LanShare.RemoveFirewall();
+                }
+                if (exiting) return;
+                Ui(delegate
+                {
+                    lanBusy = false;
+                    if (l != null && gen != lanGen) { l.Dispose(); l = null; }
+                    if (l != null)
+                    {
+                        lan = l;
+                        if (userAsked) { settings.LanShare = true; settings.LanNet = net; settings.Save(); }   // net null olabilir: kendiliginden acilmaz
+                        if (category == "Public") tray.Balloon(Strings.T("lanPublic"));
+                        else if (userAsked) tray.Balloon(Strings.T("lanOn", l.ProxyText));
+                        else Log.Write("LAN paylasimi yeniden acildi: " + l.ProxyText);
+                    }
+                    else
+                    {
+                        Log.Write("LAN paylasimi acilmadi: " + err);
+                        if (userAsked && err != "cancelled") tray.Balloon(Strings.T(err == "noLan" ? "lanNoLan" : err == "noPort" ? "lanNoPort" : "lanFail"));
+                        else if (err == "otherNet" && lanWarnedNet != net) { lanWarnedNet = net; tray.Balloon(Strings.T("lanOtherNet")); }
+                        else if (err == "unknownNet") { netTimer.Stop(); netTimer.Start(); }   // biraz sonra tekrar dene
+                    }
+                    flyout.RefreshMenu();
+                });
+            });
+        }
+
+        // Kapanista baska is parcacigindan da cagrilabilir (SessionEnded). Kural sirayla kaldirilir; kapanista beklenir.
+        void StopLan()
+        {
+            int gen = Interlocked.Increment(ref lanGen);   // suren acma isi sonucunu birakir
+            var l = Interlocked.Exchange(ref lan, null);
+            if (l != null) l.Dispose();
+            if (exiting) { lock (lanOp) LanShare.RemoveFirewall(); return; }
+            if (l == null) return;
+            ThreadPool.QueueUserWorkItem(delegate { lock (lanOp) if (gen == Volatile.Read(ref lanGen)) LanShare.RemoveFirewall(); });
+        }
+
+        // Ag degisince (arka planda: ARP birkac sn surebilir): adres, maske ya da ag (agecidi MAC) degistiyse ya da
+        // dinleyici olduyse paylasimi kapat; ayar aciksa yeniden ac (yalniz kullanicinin actigi agda).
+        void CheckLanAddress()
+        {
+            if (lanBusy) { netTimer.Stop(); netTimer.Start(); return; }   // degisiklik kaybolmasin
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                var li = LanShare.FindLan();
+                string net = LanShare.NetworkId(li);
+                Ui(delegate
+                {
+                    if (lanBusy) { netTimer.Stop(); netTimer.Start(); return; }
+                    var l = lan;
+                    bool same = l != null && !l.Dead && li != null && l.Address.Equals(li.Ip) && l.Mask.Equals(li.Mask) &&
+                                (net == null || settings.LanNet == null || net == settings.LanNet);
+                    if (same) return;
+                    StopLan();
+                    if (settings.LanShare && li != null) StartLan(false);
+                    flyout.RefreshMenu();
+                });
+            });
+        }
+
+        void CopyLanAddress()
+        {
+            var l = lan;
+            if (l == null) return;
+            try { System.Windows.Clipboard.SetText(l.ProxyText); tray.Balloon(Strings.T("lanCopied", l.ProxyText, l.PacUrl)); }
+            catch (Exception ex) { Log.Write("Panoya kopyalanamadi: " + ex.Message); }
+        }
+
         void OpenLog()
         {
             if (!File.Exists(Paths.LogFile)) return;
@@ -604,6 +736,7 @@ namespace SwarlexEasyDpi
             exiting = true;
             updateTimer.Stop(); netTimer.Stop();
             try { engine.Stop(); } catch (Exception) { }
+            StopLan();
             Log.Write("SwarlexEasyDpi kapandi");
         }
 

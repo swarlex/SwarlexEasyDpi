@@ -84,5 +84,16 @@
   "defenderRemoved": "Defender exclusion removed.",
   "defenderFail": "Could not change Defender (another antivirus may be in use). Details: Diagnostics",
   "repaired": "Repaired: driver removed, DNS cache cleared.",
-  "repairFailed": "The driver could not be removed (another program may hold it). Restart the PC. Details: Diagnostics"
+  "repairFailed": "The driver could not be removed (another program may hold it). Restart the PC. Details: Diagnostics",
+  "lanShare": "LAN sharing (phone/console)",
+  "lanShareSub": "devices on the same network get around blocks through this PC",
+  "lanShareSubOn": "on: proxy {0}",
+  "lanRow": "LAN proxy: {0}",
+  "lanOn": "LAN sharing is on. On the phone/console: Wi-Fi > Proxy > Manual: {0}",
+  "lanCopied": "Copied: {0}. For automatic (PAC): {1}",
+  "lanNoLan": "No local network connection found (connect to a router by Wi-Fi or cable).",
+  "lanNoPort": "No free port found for LAN sharing.",
+  "lanPublic": "LAN sharing is on, but Windows marks this network as \"Public\": phone connections are blocked. Settings > Network > this network > \"Private\".",
+  "lanFail": "LAN sharing could not be turned on. Details: Diagnostics",
+  "lanOtherNet": "You are on a different network: LAN sharing was not turned on here. To use it here, turn it off and on in Preferences."
 }
