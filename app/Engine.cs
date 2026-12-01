@@ -24,12 +24,13 @@ namespace SwarlexEasyDpi
         // SYSTEM/Yoneticiler'e acik bir klasor (EnsureDir).
         public static readonly bool Portable = true;
         public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SwarlexEasyDpi-Portable");
-        // Motor dosyalari (yonetici olarak yuklenir) exe'nin yanina degil: orasi kullanicinin yazabildigi
-        // bir yer olabilir. Windows\Temp altinda her acilista yeni, rastgele adli ve yalniz
-        // SYSTEM/Yoneticiler'in yazabildigi bir klasor (Engine.InstallBinaries olusturur).
+        // Motor dosyalari (yonetici olarak yuklenir) exe'nin yanina degil (orasi kullanicinin yazabildigi bir yer
+        // olabilir): yalniz yoneticinin yazabildigi veri klasorunde (EnsureDir, Trusted). Defender istisnasi joker
+        // olmadan tam bu klasore verilebilir; eskiden kullanilan Windows\Temp'e her kullanici klasor acabilir.
+        public static readonly string Bin = Path.Combine(Dir, "bin");
+        // 1.1.4'e kadarki surumlerin Windows\Temp\SwarlexEasyDpi-<rastgele> klasorleri (yalniz temizlik icin)
         public static readonly string TempRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp");
         public const string BinPrefix = "SwarlexEasyDpi-";
-        public static readonly string Bin = Path.Combine(TempRoot, BinPrefix + Guid.NewGuid().ToString("N"));
 #else
         public static readonly bool Portable = false;
         // Program Files yalniz yoneticinin yazabildigi bir yer; yonetici olarak calisan
@@ -152,10 +153,16 @@ namespace SwarlexEasyDpi
 
         public static List<string> Args(int i) { return new List<string>(List[i].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)); }
 
+        // Sifreli DNS saglayicilari: dns.c'deki dns_table ile ayni sira.
+        public static readonly string[] DnsProviders = { "Cloudflare", "Google", "AdGuard", "Quad9", "OpenDNS" };
+
         // Sifreli DNS kullaniyorsa sunucu adi (panelde ve ipucunda gosterilir), yoksa null.
-        public static string DnsName(int i) { return Doh[i] ? "DoH" : null; }   // Cloudflare, yedek Google
+        public static string DnsName(int i, int provider) { return Doh[i] ? "DoH (" + DnsProviders[provider] + ")" : null; }
 
         public static string Describe(int i) { return List[i] + (Doh[i] ? " + DoH" : ""); }
+
+        // Elle secimde gosterilen ad (dil anahtari) - ayni ayarin DoH'lu hali ayni adi tasir.
+        public static string NameKey(int i) { return i < 2 ? "cfgBalanced" : i < 4 ? "cfgStrong" : "cfgLegacy"; }
     }
 
     internal sealed class Settings
@@ -167,6 +174,8 @@ namespace SwarlexEasyDpi
         public bool Animation = true;     // panel/menu kayarak acilir
         public string Theme = "auto";     // auto | dark | light
         public bool KeepIcon = true;      // simge saatin yaninda (^ okunun arkasinda degil)
+        public int Dns = 0;               // sifreli DNS saglayicisi (Configs.DnsProviders)
+        public int Mode = -1;             // -1 otomatik; >= 0 yalniz bu ayar (Configs.List)
         const int Version = 6;            // ayar listesi degisince eski indeks gecersiz (6: otomatik TTL, 6 ayar)
 
         public static Settings Load()
@@ -199,6 +208,8 @@ namespace SwarlexEasyDpi
                 if (kv.TryGetValue("animation", out v)) s.Animation = v != "0";
                 if (kv.TryGetValue("theme", out v) && (v == "auto" || v == "dark" || v == "light")) s.Theme = v;
                 if (kv.TryGetValue("keep_icon", out v)) s.KeepIcon = v != "0";
+                if (kv.TryGetValue("dns", out v) && int.TryParse(v, out n) && n >= 0 && n < Configs.DnsProviders.Length) s.Dns = n;
+                if (kv.TryGetValue("mode", out v) && int.TryParse(v, out n) && n >= -1 && n < Configs.List.Length) s.Mode = n;
                 if (migrated) s.Save();   // yeni bicimde, okunan tercihlerle birlikte
             }
             catch (Exception ex) { Log.Write("Ayarlar okunamadi: " + ex.Message); }
@@ -241,6 +252,8 @@ namespace SwarlexEasyDpi
                         "animation=" + (Animation ? "1" : "0") + Environment.NewLine +
                         "theme=" + Theme + Environment.NewLine +
                         "keep_icon=" + (KeepIcon ? "1" : "0") + Environment.NewLine +
+                        "dns=" + Dns + Environment.NewLine +
+                        "mode=" + Mode + Environment.NewLine +
                         (Lang != null ? "lang=" + Lang + Environment.NewLine : ""), Encoding.UTF8);
                 }
             }
@@ -281,6 +294,7 @@ namespace SwarlexEasyDpi
         int crashes;
         int running;        // su an calisan ayar (yedek ayar settings.Config'e kaydedilmez)
         int robloxSearchedFor = -1;   // bu oturumda Roblox icin tum ayarlar denendi; secilen ayar
+        int runningDns;     // calisan sifreli DNS saglayicisi (panelde adi)
         Info lastInfo = new Info();   // son bildirilen ayrinti (Recheck VPN degisince gunceller)
         DateTime startedAt;
         State current = State.Off;
@@ -343,8 +357,11 @@ namespace SwarlexEasyDpi
                 }
                 catch (Exception) { }   // onceki calismanin surucusu hala yukluyse: sonra silinir
             }
-            if (Directory.Exists(Paths.Bin)) throw new IOException("motor klasoru zaten var: " + Paths.Bin);
-            Directory.CreateDirectory(Paths.Bin, Paths.AdminOnly());
+            // veri klasoru yalniz yoneticiye acik ve sahibi Yoneticiler/SYSTEM (degilse burada durur);
+            // bin onun izinlerini miras alir.
+            Paths.EnsureDir();
+            if (!Directory.Exists(Paths.Bin)) Directory.CreateDirectory(Paths.Bin, Paths.AdminOnly());   // sahip: Yoneticiler
+            if (!Paths.Trusted(new DirectoryInfo(Paths.Bin))) throw new IOException("guvenilmeyen motor klasoru: " + Paths.Bin);
             portableBinMade = true;
         }
 #endif
@@ -531,6 +548,7 @@ namespace SwarlexEasyDpi
         }
 
         [DllImport("dnsapi.dll")] static extern bool DnsFlushResolverCache();
+        public static void FlushDns() { try { DnsFlushResolverCache(); } catch (Exception) { } }
 
         // Turk Telekom engel sayfasi (Shroudly'de de yerlesik). Zehirli DNS cevaplari bunu ya da bogon dondurur.
         static readonly string[] BlockPages = { "195.175.254.2" };
@@ -591,11 +609,14 @@ namespace SwarlexEasyDpi
         void ConnectInner(int my)
         {
             Raise(my, State.Connecting, new Info());
-            var order = new List<int> { settings.Config };
-            for (int i = 0; i < Configs.List.Length; i++) if (i != settings.Config) order.Add(i);
+            // Elle secilmis ayar: yalniz o denenir (otomatik arama yok).
+            int mode = settings.Mode;
+            bool manual = mode >= 0 && mode < Configs.List.Length;
+            var order = new List<int> { manual ? mode : settings.Config };
+            if (!manual) for (int i = 0; i < Configs.List.Length; i++) if (i != settings.Config) order.Add(i);
             // ISS DNS'i zehirliyse (engel sayfasi / bogon cevabi) DNS'siz ayarlar zaten basarisiz olur:
             // sifreli DNS'li ayarlari one al (kayitli ayar sifreli DNS'li degilse).
-            if (!Configs.Doh[settings.Config] && DnsPoisoned())
+            if (!manual && !Configs.Doh[settings.Config] && DnsPoisoned())
             {
                 Log.Write("Sistem DNS'i zehirli gorunuyor; sifreli DNS'li ayarlar once deneniyor");
                 var doh = order.FindAll(delegate(int x) { return Configs.Doh[x]; });
@@ -661,7 +682,7 @@ namespace SwarlexEasyDpi
             // Hicbiri tam dogrulanamadi: Discord'u acan bir ayar olduysa onunla, yoksa kayitli ayarla
             // acik kal (internet yok ya da Discord kapali).
             if (!Alive(my)) return;
-            int keep = fallback >= 0 ? fallback : settings.Config;
+            int keep = fallback >= 0 ? fallback : manual ? mode : settings.Config;
             // surucu hatasi olsa da Discord'u acmis bir ayar varsa ona donulur
             if ((driverErr == 0 || fallback >= 0) && StartConfig(my, keep))
             {
@@ -713,8 +734,15 @@ namespace SwarlexEasyDpi
 
         // Baska bir DPI programindan kalan farkli surumlu WinDivert surucusunu durdurur (654). Kendi
         // surucumuz bu noktada yuklu degil (filtre acilamadi).
-        static void UnloadForeignDriver()
+        // Interneti onar: motor durduktan sonra surucuyu de kaldirir. Suren sifreli DNS isleri tutamaci ~10 sn
+        // tutabildigi icin daha uzun beklenir. true: surucu durdu ya da zaten yoktu.
+        public static bool StopOwnDriver() { return StopDriverServices(TimeSpan.FromSeconds(15)); }
+
+        static void UnloadForeignDriver() { StopDriverServices(TimeSpan.FromSeconds(5)); }
+
+        static bool StopDriverServices(TimeSpan wait)
         {
+            bool ok = true;
             foreach (string name in new[] { "WinDivert", "WinDivert14" })
             {
                 try
@@ -722,26 +750,27 @@ namespace SwarlexEasyDpi
                     using (var sc = new System.ServiceProcess.ServiceController(name))
                         if (sc.Status != System.ServiceProcess.ServiceControllerStatus.Stopped)
                         {
-                            Log.Write("Cakisan WinDivert surucusu durduruluyor: " + name);
-                            sc.Stop();
-                            sc.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(5));
+                            Log.Write("WinDivert surucusu durduruluyor: " + name);
+                            if (sc.Status != System.ServiceProcess.ServiceControllerStatus.StopPending) sc.Stop();
+                            sc.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Stopped, wait);
                         }
                 }
                 catch (InvalidOperationException ex)
                 {
                     // 1060: boyle bir hizmet yok (beklenen). Digerleri: durdurma reddedildi (or. baska program tutuyor)
                     var w = ex.InnerException as System.ComponentModel.Win32Exception;
-                    if (w == null || w.NativeErrorCode != 1060) Log.Write("WinDivert surucusu durdurulamadi (" + name + "): " + ex.Message);
+                    if (w == null || w.NativeErrorCode != 1060) { ok = false; Log.Write("WinDivert surucusu durdurulamadi (" + name + "): " + ex.Message); }
                 }
-                catch (Exception ex) { Log.Write("WinDivert surucusu durdurulamadi (" + name + "): " + ex.Message); }
+                catch (Exception ex) { ok = false; Log.Write("WinDivert surucusu durdurulamadi (" + name + "): " + ex.Message); }
             }
+            return ok;
         }
 
         // Ayari kaydeder ve "acik" bildirir; calisma dogrulama sirasinda olduyse false.
         bool GoOn(int my, int c, bool robloxFail)
         {
             if (!Alive(my)) return false;
-            if (settings.Config != c) { settings.Config = c; settings.Save(); }
+            if (settings.Mode < 0 && settings.Config != c) { settings.Config = c; settings.Save(); }   // elle secim otomatigin ogrendigini ezmesin
             string vpn = ActiveVpn();
             // dogrulama surerken surec olmus olabilir: kontrol ve durum ayni kilit altinda
             // (arada olurse HandleExit "baglaniyor" gorup sessiz kalirdi)
@@ -764,18 +793,22 @@ namespace SwarlexEasyDpi
                 try
                 {
                     if (stuck) { Log.Write("Onceki GoodbyeDPI calismasi durmadi; yeniden baslatma gerekli"); return false; }
+                    // Sifreli DNS motordan ONCE ve bu is parcaciginda: ikisi ayni anda WinDivert surucusunu
+                    // yuklemeye calisirsa (surucu henuz yuklu degilken) biri 1058 ile basarisiz oluyordu.
+                    if (Configs.Doh[c])
+                    {
+                        Gdpi.SetDnsProvider(settings.Dns);
+                        runningDns = settings.Dns;
+                        int e = Gdpi.DnsStart();
+                        dohOn = e == 0;
+                        if (e != 0) Log.Write("Sifreli DNS baslatilamadi (kod " + e + "); sistem DNS'i kullaniliyor");
+                    }
                     var run = new GdpiRun(Configs.Args(c));
                     running = c;
                     run.Finished += OnExited;
                     proc = run;
                     startedAt = DateTime.Now;
                     run.Start();
-                    if (Configs.Doh[c])
-                    {
-                        int e = Gdpi.DnsStart();
-                        dohOn = e == 0;
-                        if (e != 0) Log.Write("Sifreli DNS baslatilamadi (kod " + e + "); sistem DNS'i kullaniliyor");
-                    }
                     return true;
                 }
                 catch (Exception ex) { Log.Write("goodbyedpi baslatilamadi: " + ex.Message); proc = null; return false; }
@@ -864,7 +897,7 @@ namespace SwarlexEasyDpi
                             if (r.Ok) c = running;
                         }
                     // yesile gecen ayar kaydedilir: sonraki baglanma ondan baslasin
-                    if (c >= 0 && settings.Config != c) { settings.Config = c; settings.Save(); }
+                    if (c >= 0 && settings.Mode < 0 && settings.Config != c) { settings.Config = c; settings.Save(); }
                     return;
                 }
             }
@@ -885,7 +918,7 @@ namespace SwarlexEasyDpi
         // Acik/dogrulanmamis durumun ayrintisi (gate altinda: dohOn okunur).
         Info LiveInfo(int c, bool partial, string vpn, bool robloxFail)
         {
-            return new Info { Dns = dohOn ? Configs.DnsName(c) : null, Config = Configs.List[c], Partial = partial, Vpn = vpn, RobloxFail = robloxFail };
+            return new Info { Dns = dohOn ? Configs.DnsName(c, runningDns) : null, Config = Configs.List[c], Partial = partial, Vpn = vpn, RobloxFail = robloxFail };
         }
 
         // Acik bir VPN tuneli (WireGuard/OpenVPN/...): trafik oradan gidiyorsa DPI atlatma gerekmez ve
@@ -1052,6 +1085,9 @@ namespace SwarlexEasyDpi
                 IntPtr oe = GetProcAddress(m, "gdpi_open_error_code");
                 if (oe == IntPtr.Zero) throw new EntryPointNotFoundException("gdpi.dll eksik (open_error)");
                 openError = (DnsStartFn)Marshal.GetDelegateForFunctionPointer(oe, typeof(DnsStartFn));
+                IntPtr dp = GetProcAddress(m, "dns_set_provider");
+                if (dp == IntPtr.Zero) throw new EntryPointNotFoundException("gdpi.dll eksik (dns_set_provider)");
+                dnsProvider = (IntFn)Marshal.GetDelegateForFunctionPointer(dp, typeof(IntFn));
                 module = m;
             }
         }
@@ -1073,6 +1109,11 @@ namespace SwarlexEasyDpi
 
         // Son calismada filtre acilamadiysa Windows hata kodu (2, 5, 577, 654, 1275...), yoksa 0.
         public static int OpenError() { var f = openError; return f != null ? f() : 0; }
+
+        // Sifreli DNS saglayicisi (Configs.DnsProviders sirasi); bir sonraki sorgudan gecerli.
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int IntFn(int v);
+        static IntFn dnsProvider;
+        public static bool SetDnsProvider(int p) { Load(); return dnsProvider(p) != 0; }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr LoadLibraryEx(string path, IntPtr file, uint flags);
         [DllImport("kernel32.dll", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr module, string name);

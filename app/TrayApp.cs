@@ -21,6 +21,7 @@ namespace SwarlexEasyDpi
         readonly Tray tray;
         readonly System.Windows.Threading.DispatcherTimer updateTimer, netTimer;
         bool ready, starting, exiting, autostart;
+        bool defenderExcluded;   // Windows Defender istisnasi var mi (acilista okunur)
         readonly ManualResetEvent quit = new ManualResetEvent(false);
         Thread waiter;
         DateTime lastToggle = DateTime.MinValue;
@@ -156,6 +157,7 @@ namespace SwarlexEasyDpi
 
         void Toggle()
         {
+            if (fixing) return;   // sorun giderme suruyor (onar kendisi yeniden baglanir)
             if ((DateTime.Now - lastToggle).TotalMilliseconds < 700) return; // cift tiklama kapat-ac yapmasin
             lastToggle = DateTime.Now;
             if (!ready) { if (!starting) StartupAsync(true); return; }   // hazirlik basarisizdi: yeniden dene ve bagla
@@ -176,6 +178,9 @@ namespace SwarlexEasyDpi
             l.Add(MenuItem.Line());
             l.Add(new MenuItem { Glyph = "E774", Text = Strings.T("language"), Side = "lang" });
             l.Add(new MenuItem { Glyph = "E713", Text = Strings.T("prefs"), Side = "prefs" });
+            l.Add(new MenuItem { Glyph = "E9E9", Text = Strings.T("modeMenu", settings.Mode < 0 ? Strings.T("modeAuto") : Strings.T(Configs.NameKey(settings.Mode)) + (Configs.Doh[settings.Mode] ? " + DoH" : "")), Side = "mode" });
+            l.Add(new MenuItem { Glyph = "E72E", Text = Strings.T("dnsMenu", Configs.DnsProviders[settings.Dns]), Side = "dns" });
+            l.Add(new MenuItem { Glyph = "E90F", Text = Strings.T("fixMenu"), Side = "fix" });
             string sub = lastCheck.HasValue ? Strings.T("lastChecked", Ago(lastCheck.Value)) : null;
             if (Paths.Portable) { }   // guncelleme satiri yok: tasinabilir surum kendini guncellemez
             else if (updateBusy == "check") l.Add(new MenuItem { Glyph = "E895", Text = Strings.T("checking"), Disabled = true });
@@ -193,6 +198,7 @@ namespace SwarlexEasyDpi
         List<MenuItem> SideItems(string kind)
         {
             var l = new List<MenuItem>();
+            if (kind == "mode" || kind == "dns" || kind == "fix") return MoreSideItems(kind);
             if (kind == "lang")
             {
                 foreach (var lang in Strings.Languages)
@@ -289,6 +295,164 @@ namespace SwarlexEasyDpi
                 Log.Write("Site testi hatasi: " + ex);
                 Ui(delegate { testing = false; flyout.RefreshMenu(); });
               }
+            });
+        }
+
+        // ---------------------------------------------------------------- ayar, DNS, sorun giderme
+
+        // Yan pencereler: "mode" = otomatik ya da elle ayar, "dns" = sifreli DNS saglayicisi, "fix" = sorun giderme.
+        List<MenuItem> MoreSideItems(string kind)
+        {
+            var l = new List<MenuItem>();
+            if (kind == "mode")
+            {
+                l.Add(new MenuItem { Text = Strings.T("modeAuto"), Sub = Strings.T("modeAutoSub"), Check = settings.Mode < 0, KeepOpen = true, Action = delegate { SetMode(-1); } });
+                l.Add(MenuItem.Line());
+                for (int i = 0; i < Configs.List.Length; i++)
+                {
+                    int c = i;
+                    l.Add(new MenuItem { Text = Strings.T(Configs.NameKey(c)) + (Configs.Doh[c] ? " + DoH" : ""), Sub = Configs.List[c],
+                        Check = settings.Mode == c, KeepOpen = true, Action = delegate { SetMode(c); } });
+                }
+            }
+            else if (kind == "dns")
+            {
+                for (int p = 0; p < Configs.DnsProviders.Length; p++)
+                {
+                    int q = p;
+                    l.Add(new MenuItem { Text = Configs.DnsProviders[q], Sub = Strings.T("dnsSub" + q), Check = settings.Dns == q, KeepOpen = true, Action = delegate { SetDns(q); } });
+                }
+            }
+            else
+            {
+                ReadDefenderState();   // ilk acilista arka planda okunur
+                l.Add(new MenuItem { Text = Strings.T("defender"), Sub = Strings.T("defenderSub"), Check = defenderExcluded, Disabled = !ready || fixing || !defenderKnown, KeepOpen = true, Action = ToggleDefender });
+                l.Add(new MenuItem { Text = Strings.T("repair"), Sub = Strings.T("repairSub"), Disabled = !ready || fixing, KeepOpen = true, Action = RepairInternet });
+            }
+            return l;
+        }
+
+        // Elle ayar / DNS degisince aciksa yeniden baglan (yeni ayar hemen gecerli olsun).
+        void SetMode(int m)
+        {
+            if (fixing || settings.Mode == m) return;
+            settings.Mode = m; settings.Save();
+            Log.Write("Ayar secimi: " + (m < 0 ? "otomatik" : Configs.Describe(m)));
+            Reconnect();
+        }
+
+        void SetDns(int p)
+        {
+            if (fixing || settings.Dns == p) return;
+            settings.Dns = p; settings.Save();
+            Log.Write("Sifreli DNS saglayicisi: " + Configs.DnsProviders[p]);
+            Reconnect();   // acik ya da baglaniyorsa: yeni saglayici hemen gecerli (DoH'suz ayarda zararsiz)
+        }
+
+        void Reconnect()
+        {
+            flyout.RefreshMenu();
+            if (ready && engine.Active) ThreadPool.QueueUserWorkItem(delegate { if (!exiting) engine.Connect(true); });
+        }
+
+        bool fixing;          // sorun giderme suruyor: baglan/ayar/DNS degisiklikleri beklesin
+        bool defenderKnown;   // istisna durumu okundu mu (ilk kez sorun giderme acilinca, arka planda)
+
+        // Windows Defender istisnasi: WinDivert surucusu "HackTool" diye silinmesin. Yalniz motor dosyalarinin
+        // bulundugu ve yalniz yoneticinin yazabildigi klasor, joker yok (kurulu: Program Files; tasinabilir:
+        // ProgramData'daki veri klasoru). Exe'nin kendisi istisna edilmez: tasinabilir exe kullanicinin
+        // yazabildigi bir yerde olabilir, yerine konan dosya taranmazdi.
+        static string DefenderPath() { return Paths.Dir; }
+
+        // PowerShell (System32'deki) ile sabit bir komut; yol gibi degerler komut metnine degil ortam degiskenine
+        // konur ($env:SEDPI_PATH): tirnak kacisi gerekmez. Cikis kodu ve cikti; 20 sn'de bitmezse -1.
+        static int RunPowerShell(string command, string path, out string output)
+        {
+            output = "";
+            try
+            {
+                var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+                    "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command " + Engine.Quote(command))
+                { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                psi.EnvironmentVariables["SEDPI_PATH"] = path ?? "";
+                using (var p = Process.Start(psi))
+                {
+                    var outT = p.StandardOutput.ReadToEndAsync();
+                    var errT = p.StandardError.ReadToEndAsync();
+                    if (!p.WaitForExit(20000)) { try { p.Kill(); } catch (Exception) { } Log.Write("PowerShell zaman asimi"); return -1; }
+                    if (outT.Wait(2000)) output = outT.Result.Trim();
+                    if (p.ExitCode != 0 && errT.Wait(1000)) Log.Write("PowerShell: " + errT.Result.Trim());
+                    return p.ExitCode;
+                }
+            }
+            catch (Exception ex) { Log.Write("PowerShell calistirilamadi: " + ex.Message); return -1; }
+        }
+
+        static bool DefenderExcluded()
+        {
+            string o;
+            return RunPowerShell("if ((Get-MpPreference).ExclusionPath -contains $env:SEDPI_PATH) { 'yes' } else { 'no' }", DefenderPath(), out o) == 0 && o == "yes";
+        }
+
+        // Istisna durumunu arka planda okur (acilisi geciktirmesin); menu sonra guncellenir.
+        void ReadDefenderState()
+        {
+            if (defenderKnown || fixing) return;
+            fixing = true;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                bool now = DefenderExcluded();
+                Ui(delegate { fixing = false; defenderKnown = true; defenderExcluded = now; flyout.RefreshMenu(); });
+            });
+        }
+
+        void ToggleDefender()
+        {
+            if (fixing || !defenderKnown) return;
+            fixing = true;
+            bool add = !defenderExcluded;
+            flyout.RefreshMenu();
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string o;
+                int rc = RunPowerShell((add ? "Add-MpPreference" : "Remove-MpPreference") + " -ExclusionPath $env:SEDPI_PATH", DefenderPath(), out o);
+                bool now = DefenderExcluded();
+                Log.Write("Defender istisnasi " + (add ? "eklendi" : "kaldirildi") + ": " + (rc == 0 ? "tamam" : "basarisiz (" + rc + ")"));
+                Ui(delegate
+                {
+                    fixing = false; defenderExcluded = now;
+                    tray.Balloon(Strings.T(rc != 0 || now != add ? "defenderFail" : add ? "defenderAdded" : "defenderRemoved"));
+                    flyout.RefreshMenu();
+                });
+            });
+        }
+
+        // Interneti onar: motoru durdur, WinDivert surucusunu kaldir, DNS onbellegini temizle; kapali degilse
+        // (acik, baglaniyor ya da hata) yeniden baglan.
+        void RepairInternet()
+        {
+            if (fixing) return;
+            fixing = true;
+            bool reconnect = engine.Current != State.Off;
+            flyout.RefreshMenu();
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                bool ok = false;
+                try
+                {
+                    engine.Stop();
+                    ok = Engine.StopOwnDriver();
+                    Engine.FlushDns();
+                    Log.Write("Interneti onar: motor durduruldu, surucu " + (ok ? "kaldirildi" : "KALDIRILAMADI") + ", DNS onbellegi temizlendi");
+                }
+                catch (Exception ex) { Log.Write("Interneti onar hatasi: " + ex.Message); }
+                Ui(delegate
+                {
+                    fixing = false;
+                    tray.Balloon(Strings.T(ok ? "repaired" : "repairFailed"));
+                    flyout.RefreshMenu();
+                    if (reconnect && ready && !exiting) ThreadPool.QueueUserWorkItem(delegate { if (!exiting) engine.Connect(true); });
+                });
             });
         }
 

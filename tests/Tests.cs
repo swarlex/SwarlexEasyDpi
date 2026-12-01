@@ -34,8 +34,8 @@ namespace SwarlexEasyDpi
             Check("portable: data not next to exe", Paths.Portable && !Paths.Dir.StartsWith(AppDomain.CurrentDomain.BaseDirectory, StringComparison.OrdinalIgnoreCase) &&
                 Paths.Dir.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), StringComparison.OrdinalIgnoreCase));
             Check("portable: admin-only ACL is protected", Paths.AdminOnly().AreAccessRulesProtected && Paths.AdminOnly().GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Count == 2);
-            string winTemp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp") + "\\";
-            Check("portable: engine dir in Windows\\Temp, not next to exe", Paths.Bin.StartsWith(winTemp, StringComparison.OrdinalIgnoreCase) && Paths.GdpiDll.StartsWith(Paths.Bin));
+            // motor dosyalari yalniz yoneticinin yazabildigi veri klasorunde (WindowsTemp degil: oraya herkes klasor acabilir)
+            Check("portable: engine dir inside the admin-only data dir", Paths.Bin.StartsWith(Paths.Dir + "\\", StringComparison.OrdinalIgnoreCase) && Paths.GdpiDll.StartsWith(Paths.Bin));
 #else
             Check("installed: Program Files", !Paths.Portable && Paths.Bin.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), StringComparison.OrdinalIgnoreCase));
 #endif
@@ -50,7 +50,9 @@ namespace SwarlexEasyDpi
                 }
                 Check("config " + i + " valid: " + Configs.List[i], ok);
             }
-            Check("first config has no DNS redirect", Configs.DnsName(0) == null);
+            Check("first config has no DNS redirect", Configs.DnsName(0, 0) == null);
+            Check("doh provider names", Configs.DnsName(1, 2) == "DoH (AdGuard)" && Configs.DnsProviders.Length == 5);
+            Check("manual setting names", Configs.NameKey(0) == "cfgBalanced" && Configs.NameKey(3) == "cfgStrong" && Configs.NameKey(5) == "cfgLegacy");
             Check("no Yandex 1253", !Configs.List.Any(c => c.Contains("1253")));
             Check("no easydpi port-1111 bug", !Configs.List.Any(c => c.Contains("--dnsv6-port 1111")));
             Check("quote", Engine.Quote(@"C:\Program Files\x.exe") == @"""C:\Program Files\x.exe""" && Engine.Quote("ab") == "ab");
@@ -147,6 +149,10 @@ namespace SwarlexEasyDpi
                 Check("engine: WinDivert error code recorded (" + Gdpi.OpenError() + ")", Gdpi.OpenError() == 5);
                 Gdpi.Prepare();
                 Check("engine: prepare resets the error code", Gdpi.OpenError() == 0);
+                bool provOk = !Gdpi.SetDnsProvider(-1) && !Gdpi.SetDnsProvider(5);   // gecersizler yok sayilir
+                for (int p = 0; p < 5; p++) provOk &= Gdpi.SetDnsProvider(p);
+                Gdpi.SetDnsProvider(0);
+                Check("dns provider: valid accepted, invalid ignored", provOk);
                 Check("driver error keys", Engine.DriverErrorKey(2) == "errDriverMissing" && Engine.DriverErrorKey(1275) == "errDriverBlocked" && Engine.DriverErrorKey(654) == "errDriverConflict" && Engine.DriverErrorKey(1753) == "errDriverBfe" && Engine.DriverErrorKey(87) == "errDriverCode" && Strings.T("errDriverCode", 87).Contains("87"));
                 var run = new GdpiRun(Configs.Args(0));
                 var finished = new System.Threading.ManualResetEvent(false);
