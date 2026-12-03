@@ -735,6 +735,7 @@ namespace SwarlexEasyDpi
         // ---------------------------------------------------------------- Windows ile baslat
 
         static bool AutostartEnabled() { return RunSchtasks("/Query", "/TN", TaskName) == 0; }
+        internal static bool AutostartTaskExists() { return AutostartEnabled(); }   // kurulum sihirbazi
 
         void ToggleAutostart()
         {

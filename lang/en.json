@@ -123,5 +123,11 @@
   "suFailed": "Setup failed: {0}",
   "suWarnings": "Installed, but some steps could not be done:\n{0}",
   "unConfirm": "Remove SwarlexEasyDpi and all its settings?",
-  "unDone": "SwarlexEasyDpi was removed."
+  "unDone": "SwarlexEasyDpi was removed.",
+  "suNeedAdmin": "Setup needs administrator rights (for Program Files and the packet driver). Right-click the exe and choose \"Run as administrator\".",
+  "suWelcomeUpdate": "SwarlexEasyDpi setup",
+  "suUpgrade": "Installed version v{0}: it will be updated to v{1}. Your settings are kept.",
+  "suReinstall": "v{0} is already installed: it will be reinstalled and the options applied. Your settings are kept.",
+  "suNewerInstalled": "A newer version (v{0}) is installed: it is kept, only the options are applied.",
+  "suUpdate": "Update"
 }

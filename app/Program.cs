@@ -43,6 +43,23 @@ namespace SwarlexEasyDpi
             // Guncellemeden sonra eski surum kapanana kadar bekle (kilidi o tutuyor).
             bool afterUpdate = Array.IndexOf(args, "--after-update") >= 0;
             if (afterUpdate) silent = true;
+
+#if !PORTABLE
+            // Indirilen exe (Setup) Program Files disindan elle acildi: her zaman kurulum sihirbazi. Kurulu bir
+            // surum (calisiyor olsa da) varsa guncelleme/yeniden kurulum olarak; tek ornek kilidinden once, yoksa
+            // calisan kopyanin panelini one getirip kapanirdi. Sessiz calisma (--tray) asagidaki eski yoldan.
+            if (!silent && !RunningInstalled())
+            {
+                // ayni anda iki sihirbaz (cift tiklama) ayni dosyalara yazmasin
+                using (var setupLock = new Mutex(false, @"Local\SwarlexEasyDpi.Setup"))
+                {
+                    bool own;
+                    try { own = setupLock.WaitOne(0); } catch (AbandonedMutexException) { own = true; }
+                    if (!own) return 0;
+                    try { return RunSetup(); } finally { setupLock.ReleaseMutex(); }
+                }
+            }
+#endif
             bool created;
             var mutex = new Mutex(false, MutexName);
             try { created = mutex.WaitOne(afterUpdate ? 30000 : 0); }
@@ -73,40 +90,7 @@ namespace SwarlexEasyDpi
                 {
                     try
                     {
-                        // Kopyalama: Indirilenler'deki eski bir kopya, kendini guncellemis yeni kurulumun ustune yazmasin.
-                        Action copy = delegate
-                        {
-                            Directory.CreateDirectory(Paths.Dir);
-                            byte[] me = ReadSelf();
-                            bool same = File.Exists(Paths.InstalledExe) && SameBytes(File.ReadAllBytes(Paths.InstalledExe), me);
-                            bool newer = File.Exists(Paths.InstalledExe) && InstalledVersion() > Updater.Current;
-                            if (newer) Log.Write("Program Files'taki surum daha yeni; o calistiriliyor");
-                            if (!same && !newer)
-                            {
-                                // once .tmp, sonra yerine: yarim kalan bir yazma "kurulu" sayilmasin
-                                string tmp = Paths.InstalledExe + ".tmp";
-                                File.WriteAllBytes(tmp, me);
-                                if (File.Exists(Paths.InstalledExe)) File.Delete(Paths.InstalledExe);
-                                File.Move(tmp, Paths.InstalledExe);
-                            }
-                        };
-                        bool launch = true;
-                        if (!File.Exists(Paths.InstalledExe) && !silent)
-                        {
-                            // ilk kurulum: sihirbaz (secenekler, kisayollar, Program Ekle/Kaldir kaydi)
-                            Strings.Load(Strings.Default());
-                            var wiz = new SetupWindow(delegate(SetupOptions o)
-                            {
-                                copy();
-                                if (o.Lang != null) { var st = Settings.Load(); st.Lang = o.Lang; st.Save(); }   // yalniz dil secildiyse
-                                return Installer.AfterCopy(o);
-                            });
-                            wiz.ShowDialog();
-                            if (!wiz.Installed) return 0;   // vazgecildi
-                            launch = wiz.Options.Launch;
-                        }
-                        else copy();   // guncelleme / sessiz: eskisi gibi
-                        if (!launch) return 0;
+                        CopySelf();   // sessiz calisma (--tray): sihirbazsiz, eskisi gibi
                         mutex.ReleaseMutex();
                         mutex.Dispose();
                         mutex = null;
@@ -149,6 +133,56 @@ namespace SwarlexEasyDpi
                 mutex.Dispose();
                 return 0;
             }
+        }
+
+#if !PORTABLE
+        // Kurulum sihirbazi (ilk kurulum, guncelleme ya da yeniden kurulum). "Kur": calisan kurulu kopyayi
+        // kapatir, kendini kopyalar, secenekleri uygular; istenirse kurulu kopyayi baslatir.
+        static int RunSetup()
+        {
+            Settings existing = File.Exists(Paths.Settings) ? Settings.Load() : null;
+            Strings.Load(existing != null && existing.Lang != null ? existing.Lang : Strings.Default());
+            if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
+            {
+                MessageBox.Show(Strings.T("suNeedAdmin"), "SwarlexEasyDpi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return 1;
+            }
+            Version installed = File.Exists(Paths.InstalledExe) ? InstalledVersion() : null;
+            if (installed != null && installed == new Version(0, 0, 0)) installed = null;   // surumu okunamadi: yeni kurulum gibi
+            bool newer = installed != null && installed > Updater.Current;
+            var wiz = new SetupWindow(delegate(SetupOptions o)
+            {
+                if (!newer)   // daha yeni kurulu surum kapatilmaz, ustune yazilmaz; yalniz secenekler uygulanir
+                {
+                    Installer.CloseRunning();   // calisan kurulu surum dosyayi kilitler
+                    CopySelf();   // hata: istisna (kurulum basarisiz)
+                }
+                if (o.Lang != null)   // yalniz dil secildiyse
+                    try { var st = Settings.Load(); st.Lang = o.Lang; st.Save(); } catch (Exception ex) { Log.Write("Dil kaydedilemedi: " + ex.Message); }
+                return Installer.AfterCopy(o);
+            }, installed, Installer.CurrentOptions());
+            wiz.ShowDialog();
+            if (!wiz.Installed || !wiz.Options.Launch) return 0;   // vazgecildi ya da baslatma istenmedi
+            AllowSetForegroundWindow(-1);   // kurulu kopyanin paneli one gecebilsin
+            Process.Start(new ProcessStartInfo(Paths.InstalledExe, "") { UseShellExecute = false, WorkingDirectory = Paths.Dir }).Dispose();
+            return 0;
+        }
+#endif
+
+        // Kendini Program Files'a kopyalar. Indirilenler'deki eski bir kopya, kendini guncellemis yeni kurulumun
+        // ustune yazmaz; once .tmp, sonra yerine: yarim kalan bir yazma "kurulu" sayilmasin.
+        static void CopySelf()
+        {
+            Directory.CreateDirectory(Paths.Dir);
+            byte[] me = ReadSelf();
+            bool same = File.Exists(Paths.InstalledExe) && SameBytes(File.ReadAllBytes(Paths.InstalledExe), me);
+            bool newer = File.Exists(Paths.InstalledExe) && InstalledVersion() > Updater.Current;
+            if (newer) Log.Write("Program Files'taki surum daha yeni; o calistiriliyor");
+            if (same || newer) return;
+            string tmp = Paths.InstalledExe + ".tmp";
+            File.WriteAllBytes(tmp, me);
+            if (File.Exists(Paths.InstalledExe)) File.Delete(Paths.InstalledExe);
+            File.Move(tmp, Paths.InstalledExe);
         }
 
         static bool RunningInstalled()

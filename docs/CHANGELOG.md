@@ -2,6 +2,13 @@
 
 All notable changes. Downloads: [Releases](https://github.com/swarlex/SwarlexEasyDpi/releases).
 
+## 1.1.7
+
+### Fixed
+- **Setup opened the app instead of the wizard** when SwarlexEasyDpi was already installed or running. The downloaded
+  Setup now always shows the wizard; over an existing install it offers an update (or reinstall), keeps your settings,
+  closes the running copy itself and starts with your current shortcut and startup choices.
+
 ## 1.1.6
 
 ### Added

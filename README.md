@@ -124,7 +124,17 @@ klasöründe tutar (yalnız yönetici yazabilir). Kendini güncellemez, Windows 
 Sol tık: büyük aç/kapat düğmeli panel. Sağ tık: menü (Dil, Tercihler, güncellemeler, tanılama).
 Simge: yeşil = açık, dönen = bağlanıyor, soluk = kapalı, turuncu = açık ama doğrulanamadı, kırmızı = hata.
 
-## License
+## Credits & license
 
-GPL-3.0-or-later. The bundled third-party components keep their own licenses:
-[THIRD_PARTY_NOTICES](docs/THIRD_PARTY_NOTICES.md). Security: [SECURITY.md](.github/SECURITY.md).
+<a href="https://www.gnu.org/licenses/gpl-3.0.html"><img src="https://www.gnu.org/graphics/gplv3-with-text-136x68.png" alt="GPLv3 - Free Software" align="right"></a>
+
+Made by [swarlex](https://github.com/swarlex), built together with [Claude](https://claude.ai) by Anthropic in
+[Claude Code](https://claude.com/claude-code). SwarlexEasyDpi stands on the shoulders of
+[GoodbyeDPI](https://github.com/ValdikSS/GoodbyeDPI) and [WinDivert](https://github.com/basil00/WinDivert).
+
+Free software under the [GNU General Public License v3.0](LICENSE) or (at your option) any later version. The bundled
+third-party components keep their own licenses: [THIRD_PARTY_NOTICES](docs/THIRD_PARTY_NOTICES.md). Security:
+[SECURITY.md](.github/SECURITY.md).
+
+<sub>SwarlexEasyDpi is an independent project, not affiliated with or endorsed by GoodbyeDPI, WinDivert, Discord or
+Roblox. Use it at your own risk and follow the laws of your country.</sub>
