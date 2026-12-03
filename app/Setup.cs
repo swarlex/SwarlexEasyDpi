@@ -31,11 +31,47 @@ namespace SwarlexEasyDpi
         {
             var errors = new List<string>();
             try { WriteUninstallEntry(); } catch (Exception ex) { errors.Add("uninstall: " + ex.Message); }
-            try { if (o.StartMenuShortcut) CreateShortcut(StartMenuLink, Paths.InstalledExe); } catch (Exception ex) { errors.Add("start menu: " + ex.Message); }
-            try { if (o.DesktopShortcut) CreateShortcut(DesktopLink, Paths.InstalledExe); } catch (Exception ex) { errors.Add("desktop: " + ex.Message); }
-            try { if (o.Autostart && TrayApp.CreateAutostartTask() != 0) errors.Add("autostart"); } catch (Exception ex) { errors.Add("autostart: " + ex.Message); }
+            // isaretli olanlar kurulur, isareti kaldirilanlar (yeniden kurulumda) kaldirilir
+            try { if (o.StartMenuShortcut) CreateShortcut(StartMenuLink, Paths.InstalledExe); else if (File.Exists(StartMenuLink)) File.Delete(StartMenuLink); } catch (Exception ex) { errors.Add("start menu: " + ex.Message); }
+            try { if (o.DesktopShortcut) CreateShortcut(DesktopLink, Paths.InstalledExe); else if (File.Exists(DesktopLink)) File.Delete(DesktopLink); } catch (Exception ex) { errors.Add("desktop: " + ex.Message); }
+            try { if (o.Autostart) { if (TrayApp.CreateAutostartTask() != 0) errors.Add("autostart"); } else TrayApp.DeleteAutostartTask(); } catch (Exception ex) { errors.Add("autostart: " + ex.Message); }
             if (errors.Count > 0) Log.Write("Kurulum uyarilari: " + string.Join("; ", errors.ToArray()));
             return errors.Count > 0 ? string.Join("\n", errors.ToArray()) : null;
+        }
+
+        // Sihirbazin baslangic secenekleri: kurulu bir surum varsa onun su anki hali (kisayollar, gorev),
+        // yoksa (ilk kurulum) varsayilanlar.
+        public static SetupOptions CurrentOptions()
+        {
+            var o = new SetupOptions();
+            try
+            {
+                if (!File.Exists(Paths.InstalledExe)) return o;
+                o.StartMenuShortcut = File.Exists(StartMenuLink);
+                o.DesktopShortcut = File.Exists(DesktopLink);
+                o.Autostart = TrayApp.AutostartTaskExists();
+            }
+            catch (Exception) { }
+            return o;
+        }
+
+        // Kurulu exe'den calisan kopyalari kapatir (ayni adli baska bir program degil). Surucu da kaldirilir:
+        // zorla kapatilan surec onu yuklu birakir.
+        public static void CloseRunning()
+        {
+            int me = Process.GetCurrentProcess().Id;
+            bool any = false;
+            foreach (var p in Process.GetProcessesByName("SwarlexEasyDpi"))
+            {
+                try
+                {
+                    if (p.Id != me && string.Equals(p.MainModule.FileName, Paths.InstalledExe, StringComparison.OrdinalIgnoreCase))
+                    { p.Kill(); p.WaitForExit(5000); any = true; }
+                }
+                catch (Exception) { }
+                finally { p.Dispose(); }
+            }
+            if (any) { Log.Write("Calisan surum kapatildi"); try { Engine.StopOwnDriver(); } catch (Exception) { } }
         }
 
         static void WriteUninstallEntry()
@@ -44,7 +80,8 @@ namespace SwarlexEasyDpi
             {
                 string exe = Paths.InstalledExe;
                 k.SetValue("DisplayName", "SwarlexEasyDpi");
-                k.SetValue("DisplayVersion", Updater.Current.ToString(3));
+                // kurulu dosyanin surumu (daha yeni bir kurulumun ustune kopyalanmaz)
+                k.SetValue("DisplayVersion", (Updater.Norm(FileVersionInfo.GetVersionInfo(exe).ProductVersion) ?? Updater.Current).ToString(3));
                 k.SetValue("Publisher", "swarlex");
                 k.SetValue("DisplayIcon", exe + ",0");
                 k.SetValue("InstallLocation", Paths.Dir);
@@ -101,13 +138,7 @@ namespace SwarlexEasyDpi
                     System.Windows.Forms.MessageBoxButtons.YesNo, System.Windows.Forms.MessageBoxIcon.Question) != System.Windows.Forms.DialogResult.Yes)
                 return 1;
             Log.Write("Kaldiriliyor");
-            int me = Process.GetCurrentProcess().Id;
-            foreach (var p in Process.GetProcessesByName("SwarlexEasyDpi"))
-            {
-                // yalniz kurulu exe'den calisanlar (ayni adli baska bir program degil)
-                try { if (p.Id != me && string.Equals(p.MainModule.FileName, Paths.InstalledExe, StringComparison.OrdinalIgnoreCase)) { p.Kill(); p.WaitForExit(5000); } } catch (Exception) { }
-                finally { p.Dispose(); }
-            }
+            CloseRunning();
             try { Engine.StopOwnDriver(); } catch (Exception) { }
             try { TrayApp.DeleteAutostartTask(); } catch (Exception) { }
             try { LanShare.RemoveFirewall(); } catch (Exception) { }
@@ -134,18 +165,23 @@ namespace SwarlexEasyDpi
     internal sealed class SetupWindow : Window
     {
         readonly Func<SetupOptions, string> install;   // hata metni ya da null
-        readonly SetupOptions opts = new SetupOptions();
+        SetupOptions opts = new SetupOptions();
+        readonly Version installed;   // kurulu surum (guncelleme) ya da null
         readonly bool light;
         readonly Brush bg, fg, muted, card, accent;
         readonly Border body;
         readonly StackPanel buttons;
         int page;
+        bool busy;   // kurulum suruyor: pencere kapatilamaz
         public bool Installed { get; private set; }
         public SetupOptions Options { get { return opts; } }
 
-        public SetupWindow(Func<SetupOptions, string> install)
+        // installed: kurulu surum (guncelleme/yeniden kurulum) ya da null (ilk kurulum); start: baslangic secenekleri.
+        public SetupWindow(Func<SetupOptions, string> install, Version installed = null, SetupOptions start = null)
         {
             this.install = install;
+            this.installed = installed;
+            if (start != null) opts = start;
             light = AppsLight();
             bg = Solid(light ? 0xF3F3F3 : 0x202020); fg = Solid(light ? 0x1B1B1B : 0xF2F2F2);
             muted = Solid(light ? 0x5F5F5F : 0xA8A8A8); card = Solid(light ? 0xFFFFFF : 0x2B2B2B);
@@ -222,7 +258,8 @@ namespace SwarlexEasyDpi
 
             if (p == 0)
             {
-                s.Children.Add(Text(Strings.T("suWelcome"), 15, true, fg));
+                s.Children.Add(Text(Strings.T(installed != null ? "suWelcomeUpdate" : "suWelcome"), 15, true, fg));
+                if (installed != null) s.Children.Add(Text(Strings.T(installed < Updater.Current ? "suUpgrade" : installed > Updater.Current ? "suNewerInstalled" : "suReinstall", installed.ToString(3), Updater.Current.ToString(3)), 13.5, true, accent));
                 s.Children.Add(Text(Strings.T("suIntro"), 13.5, false, fg));
                 s.Children.Add(Text(Strings.T("suAv"), 12.5, false, muted));
                 var langs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
@@ -247,7 +284,7 @@ namespace SwarlexEasyDpi
                 s.Children.Add(Check(Strings.T("suLaunch"), opts.Launch, delegate(bool v) { opts.Launch = v; }));
                 s.Children.Add(Text(Strings.T("suFolder", Paths.Dir), 12.5, false, muted));
                 buttons.Children.Add(Btn(Strings.T("suBack"), false, delegate { ShowPage(0); }));
-                buttons.Children.Add(Btn(Strings.T("suInstall"), true, delegate { DoInstall(); }));
+                buttons.Children.Add(Btn(Strings.T(installed != null && installed < Updater.Current ? "suUpdate" : "suInstall"), true, delegate { DoInstall(); }));
             }
             else
             {
@@ -259,23 +296,41 @@ namespace SwarlexEasyDpi
             body.Child = s;
         }
 
+        // Kurulum arka planda (calisan surumu kapatmak ve surucuyu durdurmak saniyeler surebilir; pencere donmasin).
+        // install istisna atarsa kopya yapilamadi (kurulum basarisiz); dondurdugu metin yalniz uyaridir.
         void DoInstall()
         {
             buttons.IsEnabled = false;
+            busy = true;
             Cursor = System.Windows.Input.Cursors.Wait;
-            string err = null;
-            try { err = install(opts); }
-            catch (Exception ex) { err = ex.Message; }
-            Cursor = null;
-            buttons.IsEnabled = true;
-            if (err != null && !Installed && !File.Exists(Paths.InstalledExe))
+            var t = new System.Threading.Thread(delegate()
             {
-                MessageBox.Show(this, Strings.T("suFailed", err), "SwarlexEasyDpi", MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
-            Installed = true;
-            if (err != null) MessageBox.Show(this, Strings.T("suWarnings", err), "SwarlexEasyDpi", MessageBoxButton.OK, MessageBoxImage.Warning);
-            ShowPage(2);
+                string err = null, fail = null;
+                try { err = install(opts); }
+                catch (Exception ex) { fail = ex.Message; Log.Write("Kurulum basarisiz: " + ex.Message); }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    busy = false;
+                    Cursor = null;
+                    buttons.IsEnabled = true;
+                    if (fail != null)
+                    {
+                        MessageBox.Show(this, Strings.T("suFailed", fail), "SwarlexEasyDpi", MessageBoxButton.OK, MessageBoxImage.Error);
+                        return;
+                    }
+                    Installed = true;
+                    if (err != null) MessageBox.Show(this, Strings.T("suWarnings", err), "SwarlexEasyDpi", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ShowPage(2);
+                }));
+            });
+            t.SetApartmentState(System.Threading.ApartmentState.STA);   // kisayollar icin COM (WScript.Shell)
+            t.Start();
+        }
+
+        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+        {
+            if (busy) e.Cancel = true;   // yarim kurulum birakilmasin
+            base.OnClosing(e);
         }
 
         // Testler: sayfayi PNG olarak cizer.

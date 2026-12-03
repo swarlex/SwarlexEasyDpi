@@ -125,7 +125,8 @@ namespace SwarlexEasyDpi
             // kurulum sihirbazi sayfalari (onizleme) ve "duraklatildi" paneli
 
             for (int pg = 0; pg < 3; pg++) new SetupWindow(delegate(SetupOptions o) { return null; }).RenderPage(pg, Path.Combine(outDir, "setup-" + pg + ".png"));
-            Check("setup wizard pages", File.Exists(Path.Combine(outDir, "setup-2.png")));
+            new SetupWindow(delegate(SetupOptions o) { return null; }, new Version(1, 1, 5)).RenderPage(0, Path.Combine(outDir, "setup-update.png"));
+            Check("setup wizard pages", File.Exists(Path.Combine(outDir, "setup-2.png")) && File.Exists(Path.Combine(outDir, "setup-update.png")));
             f.SetState(State.Off, new Info { Paused = "Easy Anti-Cheat" }); f.RenderTo(Path.Combine(outDir, "panel-paused.png"), "panel");
             Check("tip paused", Flyout.Tip(State.Off, new Info { Paused = "BattlEye" }).Contains("BattlEye"));
 

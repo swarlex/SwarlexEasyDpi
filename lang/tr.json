@@ -123,5 +123,11 @@
   "suFailed": "Kurulum başarısız: {0}",
   "suWarnings": "Kuruldu, ancak bazı adımlar yapılamadı:\n{0}",
   "unConfirm": "SwarlexEasyDpi ve tüm ayarları kaldırılsın mı?",
-  "unDone": "SwarlexEasyDpi kaldırıldı."
+  "unDone": "SwarlexEasyDpi kaldırıldı.",
+  "suNeedAdmin": "Kurulum yönetici yetkisi ister (Program Files ve paket sürücüsü için). Exe'ye sağ tıklayıp \"Yönetici olarak çalıştır\"ı seçin.",
+  "suWelcomeUpdate": "SwarlexEasyDpi kurulumu",
+  "suUpgrade": "Kurulu sürüm v{0}: v{1} sürümüne güncellenecek. Ayarlarınız korunur.",
+  "suReinstall": "v{0} zaten kurulu: yeniden kurulacak, seçenekler uygulanacak. Ayarlarınız korunur.",
+  "suNewerInstalled": "Daha yeni bir sürüm (v{0}) kurulu: o korunur, yalnız seçenekler uygulanır.",
+  "suUpdate": "Güncelle"
 }
