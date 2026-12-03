@@ -2,6 +2,22 @@
 
 All notable changes. Downloads: [Releases](https://github.com/swarlex/SwarlexEasyDpi/releases).
 
+## 1.1.6
+
+### Added
+- **Setup wizard:** the downloaded exe (also published as `SwarlexEasyDpi-Setup.exe`) opens a short wizard when the
+  program is not installed yet: language, desktop and Start menu shortcuts, start with Windows, run after setup.
+  SwarlexEasyDpi now appears in *Settings > Apps* with an uninstaller that also removes the shortcuts, the startup
+  task, the LAN firewall rule, the Defender exclusion and the packet driver. Existing installs get the Apps entry on
+  their next start; updates stay automatic.
+- **Anti-cheat protection** (Preferences, on by default): while a game's Easy Anti-Cheat, BattlEye or EA Javelin
+  service runs, the bypass pauses and the packet driver is removed, then it reconnects when the game closes. Games with
+  these anti-cheats could kick players ("Connection terminated by anti-cheat system") just because the driver was
+  loaded, even though game traffic is never touched.
+
+### Fixed
+- **The packet driver stayed loaded after exiting** the app; it is now removed on exit.
+
 ## 1.1.5
 
 ### Added

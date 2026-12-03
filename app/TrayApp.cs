@@ -19,7 +19,7 @@ namespace SwarlexEasyDpi
         readonly Engine engine;
         readonly Flyout flyout;
         readonly Tray tray;
-        readonly System.Windows.Threading.DispatcherTimer updateTimer, netTimer;
+        readonly System.Windows.Threading.DispatcherTimer updateTimer, netTimer, acTimer;
         bool ready, starting, exiting, autostart;
         bool defenderExcluded;   // Windows Defender istisnasi var mi (acilista okunur)
         readonly ManualResetEvent quit = new ManualResetEvent(false);
@@ -74,6 +74,9 @@ namespace SwarlexEasyDpi
             updateTimer.Tick += delegate { updateTimer.Interval = TimeSpan.FromHours(6); CheckUpdates(false); };
             // Tasinabilir surum kendini guncellemez (Program Files'taki kopyayi degistiren guncelleyici).
             if (settings.AutoUpdate && !Paths.Portable) updateTimer.Start();
+            acTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            acTimer.Tick += delegate { CheckAntiCheat(); };
+            acTimer.Start();
 
             if (showSignal != null)
             {
@@ -143,6 +146,7 @@ namespace SwarlexEasyDpi
                 Engine.ConfigureNet();
                 Engine.StopForeign();      // eski GoodbyeDPI servisi WinDivert'i tutmasin
                 Engine.InstallBinaries();
+                if (!Paths.Portable) Installer.RefreshUninstallEntry();   // guncellemeden sonra Program Ekle/Kaldir surumu
                 bool auto = !Paths.Portable && AutostartEnabled();
                 Ui(delegate { autostart = auto; ready = true; starting = false; if (settings.LanShare) StartLan(false); });
             }
@@ -153,9 +157,69 @@ namespace SwarlexEasyDpi
                 return;
             }
             if (exiting) return;
-            if (settings.AutoConnect || connect) engine.Connect(true);
+            // oyun anti-hilesi zaten calisiyorsa surucuyu hic yukleme (kullanici elle baglanmadikca)
+            string ac = settings.AntiCheatGuard && !connect ? Engine.AntiCheatRunning() : null;
+            if (ac != null)
+            {
+                // surucu yuklenmez; onceki bir calismadan (or. guncelleme sonrasi) kalmissa kaldirilir
+                Log.Write("Oyun anti-hilesi calisiyor (" + ac + "): baglanilmadi" + (settings.AutoConnect ? ", oyun kapaninca baglanilacak" : ""));
+                bool reconnect = settings.AutoConnect;
+                Ui(delegate { acPausedBy = ac; acWasActive = reconnect; });
+                engine.Stop(ac);
+                if (Engine.DriverLoaded()) Engine.StopOwnDriver();
+            }
+            else if (settings.AutoConnect || connect) engine.Connect(true);
             else engine.Stop();
         }
+
+        // ---------------------------------------------------------------- anti-hile korumasi
+
+        // Easy Anti-Cheat / BattlEye / EA Javelin calisirken WinDivert surucusu yuklu kalirsa oyun "anti-hile" diye
+        // atabiliyor (surucu paket degistirebilen araclar listesinde; oyun trafigine dokunulmasa da). Calismaya
+        // baslayinca motor durdurulur ve surucu kaldirilir; oyun kapaninca (acikti ise) yeniden baglanilir.
+        // Not: 3 sn'lik yoklama ve durdurma suresi yuzunden anti-hilenin ilk saniyelerinde surucu hala yuklu
+        // olabilir; riski azaltir, kesin onlemez.
+        string acPausedBy;   // bunun yuzunden duraklatildi
+        string acOverride;   // kullanici duraklatmayi elle asti: bu anti-hile kapanana kadar karisma
+        bool acWasActive;    // duraklatildiginda acikti: anti-hile kapaninca yeniden baglan
+
+        void CheckAntiCheat()
+        {
+            if (!ready || exiting || fixing) return;
+            if (!settings.AntiCheatGuard)
+            {
+                // koruma kapatildi: duraklatmayi birak ama oyun ortasinda kendiliginden baglanma
+                acOverride = null;
+                if (acPausedBy != null) { acPausedBy = null; OnState(engine.Current, engine.LastInfo.Paused != null ? new Info() : engine.LastInfo); }
+                return;
+            }
+            string ac = Engine.AntiCheatRunning();
+            if (ac == null)
+            {
+                acOverride = null;
+                if (acPausedBy == null) return;
+                Log.Write("Oyun anti-hilesi kapandi (" + acPausedBy + ")" + (acWasActive ? "; yeniden baglaniliyor" : ""));
+                acPausedBy = null;
+                if (acWasActive && engine.Current == State.Off) ThreadPool.QueueUserWorkItem(delegate { if (!exiting) engine.Connect(true); });
+                else OnState(engine.Current, engine.LastInfo.Paused != null ? new Info() : engine.LastInfo);   // "duraklatildi" kalksin
+                return;
+            }
+            if (acPausedBy != null || acOverride != null) return;
+            bool active = engine.Current != State.Off;
+            // motor kapali olsa da surucu yuklu kalmis olabilir (baska calisma/program): yine kaldir
+            if (!active && !Engine.DriverLoaded()) return;
+            acPausedBy = ac; acWasActive = engine.Active;
+            fixing = true;   // durdurma bitene kadar baglan/ayar/onar beklesin (yarismasin)
+            flyout.RefreshMenu();
+            Log.Write("Oyun anti-hilesi basladi (" + ac + "): motor durduruluyor, surucu kaldiriliyor");
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try { engine.Stop(ac); Engine.StopOwnDriver(); }
+                catch (Exception ex) { Log.Write("Anti-hile duraklatma hatasi: " + ex.Message); }
+                Ui(delegate { fixing = false; flyout.RefreshMenu(); });
+            });
+        }
+
 
         void Toggle()
         {
@@ -163,6 +227,8 @@ namespace SwarlexEasyDpi
             if ((DateTime.Now - lastToggle).TotalMilliseconds < 700) return; // cift tiklama kapat-ac yapmasin
             lastToggle = DateTime.Now;
             if (!ready) { if (!starting) StartupAsync(true); return; }   // hazirlik basarisizdi: yeniden dene ve bagla
+            // anti-hile yuzunden duraklatilmisken elle baglanma: bu anti-hile kapanana kadar bir daha durdurma
+            if (acPausedBy != null) { acOverride = acPausedBy; acPausedBy = null; acWasActive = false; }
             if (engine.Active) ThreadPool.QueueUserWorkItem(delegate { engine.Stop(); });
             else ThreadPool.QueueUserWorkItem(delegate { if (!exiting) engine.Connect(true); });
         }
@@ -221,6 +287,8 @@ namespace SwarlexEasyDpi
                 l.Add(new MenuItem { Text = Strings.T("startWithWindows"), Sub = Strings.T("startWithWindowsSub"), Check = autostart, Disabled = !ready, KeepOpen = true, Action = ToggleAutostart });
             l.Add(new MenuItem { Text = Strings.T("keepIcon"), Sub = Strings.T("keepIconSub"), Check = settings.KeepIcon, KeepOpen = true,
                 Action = delegate { settings.KeepIcon = !settings.KeepIcon; settings.Save(); tray.SetPromoted(settings.KeepIcon); } });
+            l.Add(new MenuItem { Text = Strings.T("acGuard"), Sub = Strings.T("acGuardSub"), Check = settings.AntiCheatGuard, KeepOpen = true,
+                Action = delegate { settings.AntiCheatGuard = !settings.AntiCheatGuard; settings.Save(); CheckAntiCheat(); } });
             l.Add(new MenuItem { Text = Strings.T("lanShare"), Sub = lan != null ? Strings.T("lanShareSubOn", lan.ProxyText) : Strings.T("lanShareSub"),
                 Check = settings.LanShare, Disabled = !ready || lanBusy, KeepOpen = true, Action = ToggleLan });
             l.Add(MenuItem.Line());
@@ -373,7 +441,7 @@ namespace SwarlexEasyDpi
 
         // PowerShell (System32'deki) ile sabit bir komut; yol gibi degerler komut metnine degil ortam degiskenine
         // konur ($env:SEDPI_PATH): tirnak kacisi gerekmez. Cikis kodu ve cikti; 20 sn'de bitmezse -1.
-        static int RunPowerShell(string command, string path, out string output)
+        internal static int RunPowerShell(string command, string path, out string output)
         {
             output = "";
             try
@@ -679,23 +747,32 @@ namespace SwarlexEasyDpi
                     lock (quit)   // iki hizli tiklama gorev.xml uzerinde yarismasin
                     {
                     bool has = AutostartEnabled();
-                    if (!want && has) { RunSchtasks("/Delete", "/TN", TaskName, "/F"); Log.Write("Windows ile baslatma kapatildi"); }
-                    else if (want && !has)
-                    {
-                        // XML ile: "yalniz prizdeyken baslat / pile geciste durdur / 72 saatte kapat" varsayilanlari kapali.
-                        string xml = Path.Combine(Paths.Dir, "gorev.xml");
-                        File.WriteAllText(xml, TaskXml(), System.Text.Encoding.Unicode);
-                        int rc = RunSchtasks("/Create", "/TN", TaskName, "/XML", xml, "/F");
-                        File.Delete(xml);
-                        Log.Write("Windows ile baslatma acildi (schtasks " + rc + ")");
-                        if (rc != 0) Ui(delegate { tray.Balloon(Strings.T("taskFailed")); });
-                    }
+                    if (!want && has) DeleteAutostartTask();
+                    else if (want && !has && CreateAutostartTask() != 0) Ui(delegate { tray.Balloon(Strings.T("taskFailed")); });
                     }
                 }
                 catch (Exception ex) { Log.Write("Otomatik baslatma hatasi: " + ex.Message); }
                 bool now = AutostartEnabled();
                 Ui(delegate { autostart = now; flyout.RefreshMenu(); });
             });
+        }
+
+        // Kurulum sihirbazi ve kaldirici da kullanir. XML ile: "yalniz prizdeyken baslat / pile geciste durdur /
+        // 72 saatte kapat" varsayilanlari kapali. 0 = tamam.
+        internal static int CreateAutostartTask()
+        {
+            Paths.EnsureDir();
+            string xml = Path.Combine(Paths.Dir, "gorev.xml");
+            File.WriteAllText(xml, TaskXml(), System.Text.Encoding.Unicode);
+            int rc = RunSchtasks("/Create", "/TN", TaskName, "/XML", xml, "/F");
+            File.Delete(xml);
+            Log.Write("Windows ile baslatma acildi (schtasks " + rc + ")");
+            return rc;
+        }
+
+        internal static void DeleteAutostartTask()
+        {
+            if (RunSchtasks("/Delete", "/TN", TaskName, "/F") == 0) Log.Write("Windows ile baslatma kapatildi");
         }
 
         static string TaskXml()
@@ -734,8 +811,9 @@ namespace SwarlexEasyDpi
         {
             if (exiting) return;
             exiting = true;
-            updateTimer.Stop(); netTimer.Stop();
+            updateTimer.Stop(); netTimer.Stop(); acTimer.Stop();
             try { engine.Stop(); } catch (Exception) { }
+            try { Engine.UnloadDriverOnExit(); } catch (Exception) { }   // surucu de kalksin (anti-hileler kapaliyken de goruyordu)
             StopLan();
             Log.Write("SwarlexEasyDpi kapandi");
         }

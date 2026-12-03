@@ -122,6 +122,26 @@ namespace SwarlexEasyDpi
             f.RenderTo(Path.Combine(outDir, "prefs.png"), "menu");
             Check("previews", File.Exists(Path.Combine(outDir, "panel-on.png")) && File.Exists(Path.Combine(outDir, "menu.png")));
 
+            // kurulum sihirbazi sayfalari (onizleme) ve "duraklatildi" paneli
+
+            for (int pg = 0; pg < 3; pg++) new SetupWindow(delegate(SetupOptions o) { return null; }).RenderPage(pg, Path.Combine(outDir, "setup-" + pg + ".png"));
+            Check("setup wizard pages", File.Exists(Path.Combine(outDir, "setup-2.png")));
+            f.SetState(State.Off, new Info { Paused = "Easy Anti-Cheat" }); f.RenderTo(Path.Combine(outDir, "panel-paused.png"), "panel");
+            Check("tip paused", Flyout.Tip(State.Off, new Info { Paused = "BattlEye" }).Contains("BattlEye"));
+
+            // anti-hile algilama Windows hizmetine bakar: sahte bir "EasyAntiCheat.exe" sureci korumayi tetikleyemez
+            string acNow = Engine.AntiCheatRunning();
+            string fake = Path.Combine(Path.GetTempPath(), "swx-ac-test", "EasyAntiCheat.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(fake));
+            File.Copy(Path.Combine(Environment.SystemDirectory, "PING.EXE"), fake, true);
+            var acp = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(fake, "-n 30 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true });
+            System.Threading.Thread.Sleep(500);
+            string withFake = Engine.AntiCheatRunning();
+            try { acp.Kill(); acp.WaitForExit(5000); } catch (Exception) { }
+            try { File.Delete(fake); Directory.Delete(Path.GetDirectoryName(fake)); } catch (Exception) { }
+            Console.WriteLine("  anti-cheat service now: " + (acNow ?? "(yok)") + ", driver loaded: " + Engine.DriverLoaded());
+            Check("anti-cheat: a fake EasyAntiCheat.exe process does not trigger it", withFake == acNow);
+
             // uygulama ici motor (gdpi.dll): hatalar sureci kapatmamali, tekrar tekrar calisabilmeli
             Gdpi.DllPath = Path.GetFullPath(Path.Combine(outDir, @"..\gdpi\gdpi.dll"));
             // otomatik TTL: sahte paket hicbir uzaklikta sunucuya ulasmamali (3 atlamada 255 -> 10 tasmasi olmasin)
@@ -180,9 +200,12 @@ namespace SwarlexEasyDpi
             Console.WriteLine("  vpn: " + (Engine.ActiveVpn() ?? "(yok)"));
 
             // LAN paylasimi (yonetici gerekmez): PAC, CONNECT tuneli, duz HTTP; yerel ag / bu bilgisayar reddedilir
-            string lanErr;
-            var lan = LanShare.Start(out lanErr);
-            if (lan == null) Console.WriteLine("  (LAN paylasimi: yerel ag yok (" + lanErr + "), atlandi)");
+            string lanErr = null;
+            // VPN acikken (or. Mullvad "yerel ag paylasimi: engelle") yerel ag trafigi VPN'in guvenlik duvarina takilir: atla
+            string testVpn = Engine.ActiveVpn();
+            var lan = testVpn == null ? LanShare.Start(out lanErr) : null;
+            if (testVpn != null) lanErr = "VPN acik: " + testVpn;
+            if (lan == null) Console.WriteLine("  (LAN paylasimi testi atlandi: " + lanErr + ")");
             else
             {
                 using (lan)

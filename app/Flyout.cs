@@ -259,7 +259,9 @@ namespace SwarlexEasyDpi
                         : (info.Error ?? "");
                     break;
                 default:
-                    main = Strings.T("stOff"); sub = Strings.T("subOff"); break;
+                    if (info.Paused != null) { main = Strings.T("stPaused"); sub = Strings.T("subPausedAc", info.Paused); }
+                    else { main = Strings.T("stOff"); sub = Strings.T("subOff"); }
+                    break;
             }
             if (status.Text != main || detail.Text != sub)
             {
@@ -292,7 +294,7 @@ namespace SwarlexEasyDpi
                 case State.Unverified: s = Strings.T("stOn") + " · " + Strings.T(i != null && i.Partial ? "subPartial" : "subUnverified"); break;   // panel gibi: atlatma acik
                 case State.Connecting: s = Strings.T("stConnecting"); break;
                 case State.Error: s = Strings.T("stError"); break;
-                default: s = Strings.T("stOff"); break;
+                default: s = i != null && i.Paused != null ? Strings.T("stPaused") + " · " + i.Paused : Strings.T("stOff"); break;
             }
             if (i != null && i.Dns != null && (st == State.On || st == State.Unverified)) s += " · " + Strings.T("dnsVia", i.Dns);
             return s;
