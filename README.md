@@ -10,9 +10,9 @@
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078d6)
 
-### [⬇ Download SwarlexEasyDpi.exe](https://github.com/swarlex/SwarlexEasyDpi/releases/latest/download/SwarlexEasyDpi.exe)
+### [⬇ Download SwarlexEasyDpi-Setup.exe](https://github.com/swarlex/SwarlexEasyDpi/releases/latest/download/SwarlexEasyDpi-Setup.exe)
 
-<sub>Single file · no installer · updates itself · English &amp; Türkçe</sub>
+<sub>Setup wizard · updates itself · English &amp; Türkçe</sub>
 
 <sub>Prefer nothing installed? [SwarlexEasyDpi-Portable.exe](https://github.com/swarlex/SwarlexEasyDpi/releases/latest/download/SwarlexEasyDpi-Portable.exe) runs where it is, without copying itself to Program Files (settings: `C:\ProgramData\SwarlexEasyDpi-Portable`).</sub>
 
@@ -28,10 +28,10 @@ alike. There is nothing to configure: it connects on its own and finds a working
 
 ## Quick start
 
-1. **[Download `SwarlexEasyDpi.exe`](https://github.com/swarlex/SwarlexEasyDpi/releases/latest/download/SwarlexEasyDpi.exe)**
+1. **[Download `SwarlexEasyDpi-Setup.exe`](https://github.com/swarlex/SwarlexEasyDpi/releases/latest/download/SwarlexEasyDpi-Setup.exe)**
    and double-click it. If SmartScreen warns, choose *More info > Run anyway*.
-2. **Allow administrator rights** once - the packet filter driver needs them. The app copies itself to
-   `C:\Program Files\SwarlexEasyDpi` and runs from there.
+2. **Allow administrator rights** once - the packet filter driver needs them. A short wizard installs it to
+   `C:\Program Files\SwarlexEasyDpi` (shortcuts and *Start with Windows* are options there).
 3. **That's it.** The icon next to the clock turns green when the bypass is on. Right-click > *Preferences* >
    *Start with Windows* to have it start silently at every sign-in.
 
@@ -89,7 +89,7 @@ again when the network changes. Red: right-click > *Diagnostics…* opens the lo
 <details>
 <summary><b>How do I remove it?</b></summary>
 
-Right-click > *Preferences* > turn off *Start with Windows*, then *Exit*, and delete `C:\Program Files\SwarlexEasyDpi`.
+*Settings > Apps > SwarlexEasyDpi > Uninstall*. It also removes the shortcuts, the startup task and the packet driver.
 </details>
 
 ## Building
@@ -111,10 +111,10 @@ Output: `dist\SwarlexEasyDpi.exe` and its `.sha256`. See [CONTRIBUTING](.github/
 DPI engellerini (Discord, Roblox ve diğer engelli siteler) **tüm sistemde** aşar: tarayıcı, Discord uygulaması
 ve oyunlar dahil. Ayar yok: kendisi bağlanır, çalışan ayarı kendisi bulur.
 
-1. **[SwarlexEasyDpi.exe'yi indirin](https://github.com/swarlex/SwarlexEasyDpi/releases/latest/download/SwarlexEasyDpi.exe)**
+1. **[SwarlexEasyDpi-Setup.exe'yi indirin](https://github.com/swarlex/SwarlexEasyDpi/releases/latest/download/SwarlexEasyDpi-Setup.exe)**
    ve çift tıklayın (SmartScreen uyarırsa *Ek bilgi > Yine de çalıştır*).
-2. **Bir kez yönetici izni verin** (paket filtresi sürücüsü için). Program kendini
-   `C:\Program Files\SwarlexEasyDpi` klasörüne kopyalar.
+2. **Bir kez yönetici izni verin** (paket filtresi sürücüsü için). Kısa bir sihirbaz programı
+   `C:\Program Files\SwarlexEasyDpi` klasörüne kurar (kısayollar ve *Windows ile başlat* seçenek). Kaldırmak: *Ayarlar > Uygulamalar*.
 3. **Bu kadar.** Saatin yanındaki simge yeşilse açık. Sağ tık > *Tercihler* > *Windows ile başlat*.
 
 **Taşınabilir sürüm:** [SwarlexEasyDpi-Portable.exe](https://github.com/swarlex/SwarlexEasyDpi/releases/latest/download/SwarlexEasyDpi-Portable.exe)

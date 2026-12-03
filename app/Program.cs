@@ -29,6 +29,16 @@ namespace SwarlexEasyDpi
             // TLS 1.2/1.3 her ag isteginden once (elle "guncellemeleri denetle" acilistan hemen sonra olabilir)
             Engine.ConfigureNet();
 
+#if !PORTABLE
+            // Program Ekle/Kaldir'dan: kaldirici (calisan kopyalari kapatir, her seyi temizler)
+            if (Array.IndexOf(args, "--uninstall") >= 0)
+            {
+                Strings.Load(Settings.Load().Lang ?? Strings.Default());   // kullanicinin sectigi dil
+                if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator)) return 1;
+                return Installer.Uninstall(Array.IndexOf(args, "--quiet") >= 0);
+            }
+#endif
+
             bool silent = Array.IndexOf(args, "--tray") >= 0;
             // Guncellemeden sonra eski surum kapanana kadar bekle (kilidi o tutuyor).
             bool afterUpdate = Array.IndexOf(args, "--after-update") >= 0;
@@ -63,13 +73,40 @@ namespace SwarlexEasyDpi
                 {
                     try
                     {
-                        Directory.CreateDirectory(Paths.Dir);
-                        byte[] me = ReadSelf();
-                        bool same = File.Exists(Paths.InstalledExe) && SameBytes(File.ReadAllBytes(Paths.InstalledExe), me);
-                        // Indirilenler'deki eski bir kopya, kendini guncellemis yeni kurulumun ustune yazmasin.
-                        bool newer = File.Exists(Paths.InstalledExe) && InstalledVersion() > Updater.Current;
-                        if (newer) Log.Write("Program Files'taki surum daha yeni; o calistiriliyor");
-                        if (!same && !newer) File.WriteAllBytes(Paths.InstalledExe, me);
+                        // Kopyalama: Indirilenler'deki eski bir kopya, kendini guncellemis yeni kurulumun ustune yazmasin.
+                        Action copy = delegate
+                        {
+                            Directory.CreateDirectory(Paths.Dir);
+                            byte[] me = ReadSelf();
+                            bool same = File.Exists(Paths.InstalledExe) && SameBytes(File.ReadAllBytes(Paths.InstalledExe), me);
+                            bool newer = File.Exists(Paths.InstalledExe) && InstalledVersion() > Updater.Current;
+                            if (newer) Log.Write("Program Files'taki surum daha yeni; o calistiriliyor");
+                            if (!same && !newer)
+                            {
+                                // once .tmp, sonra yerine: yarim kalan bir yazma "kurulu" sayilmasin
+                                string tmp = Paths.InstalledExe + ".tmp";
+                                File.WriteAllBytes(tmp, me);
+                                if (File.Exists(Paths.InstalledExe)) File.Delete(Paths.InstalledExe);
+                                File.Move(tmp, Paths.InstalledExe);
+                            }
+                        };
+                        bool launch = true;
+                        if (!File.Exists(Paths.InstalledExe) && !silent)
+                        {
+                            // ilk kurulum: sihirbaz (secenekler, kisayollar, Program Ekle/Kaldir kaydi)
+                            Strings.Load(Strings.Default());
+                            var wiz = new SetupWindow(delegate(SetupOptions o)
+                            {
+                                copy();
+                                if (o.Lang != null) { var st = Settings.Load(); st.Lang = o.Lang; st.Save(); }   // yalniz dil secildiyse
+                                return Installer.AfterCopy(o);
+                            });
+                            wiz.ShowDialog();
+                            if (!wiz.Installed) return 0;   // vazgecildi
+                            launch = wiz.Options.Launch;
+                        }
+                        else copy();   // guncelleme / sessiz: eskisi gibi
+                        if (!launch) return 0;
                         mutex.ReleaseMutex();
                         mutex.Dispose();
                         mutex = null;

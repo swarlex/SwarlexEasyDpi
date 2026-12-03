@@ -106,7 +106,7 @@ $wpf = Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirect
 $ref = @('-r:System.dll', '-r:System.Drawing.dll', '-r:System.Windows.Forms.dll', '-r:System.ServiceProcess.dll', '-r:System.Core.dll',
          '-r:System.Web.Extensions.dll', '-r:System.Xaml.dll', "-r:$wpf\PresentationFramework.dll", "-r:$wpf\PresentationCore.dll", "-r:$wpf\WindowsBase.dll")
 $ortak = @('-nologo', '-codepage:65001', '-platform:x64', '-optimize+')
-$ortakKaynak = 'Engine.cs', 'Native.cs', 'Tray.cs', 'Flyout.cs', 'Strings.cs', 'Updater.cs', 'LanShare.cs' | ForEach-Object { Join-Path $app $_ }
+$ortakKaynak = 'Engine.cs', 'Native.cs', 'Tray.cs', 'Flyout.cs', 'Strings.cs', 'Updater.cs', 'LanShare.cs', 'TrayApp.cs', 'Setup.cs' | ForEach-Object { Join-Path $app $_ }
 
 # Surum VERSION dosyasindan exe'ye islenir (guncelleyici GitHub'daki son surumle karsilastirir).
 $surum = (Get-Content -LiteralPath (Join-Path $Kok 'VERSION') -Raw).Trim()
@@ -143,7 +143,7 @@ foreach ($e in $exe, $exeP) {
         catch { Remove-Item -LiteralPath "$e.old" -Force -ErrorAction SilentlyContinue; Rename-Item -LiteralPath $e -NewName "$([IO.Path]::GetFileName($e)).old" }
     }
 }
-$uyg = @("-win32manifest:$(Join-Path $app 'app.manifest')", "-win32icon:$ico") + $ref + $gom + $ortakKaynak + @((Join-Path $app 'Program.cs'), (Join-Path $app 'TrayApp.cs'), $asmInfo)
+$uyg = @("-win32manifest:$(Join-Path $app 'app.manifest')", "-win32icon:$ico") + $ref + $gom + $ortakKaynak + @((Join-Path $app 'Program.cs'), $asmInfo)
 Calistir $Csc ($ortak + @('-target:winexe', '-warn:4', "-out:$exe") + $uyg)
 Adim "SwarlexEasyDpi-Portable.exe v$surum"
 Calistir $Csc ($ortak + @('-target:winexe', '-warn:4', '-define:PORTABLE', "-out:$exeP") + $uyg)
@@ -165,8 +165,12 @@ $lisans = foreach ($f in 'LICENSE', 'docs\THIRD_PARTY_NOTICES.md', 'native\goodb
 }
 Set-Content -LiteralPath (Join-Path $Dist 'LICENSES.txt') -Value ($lisans -join [Environment]::NewLine) -Encoding UTF8
 
+# Kurulum dosyasi: ana exe'nin aynisi (kurulu degilken sihirbazla acilir); indirene ne oldugunu adiyla soyler.
+$exeS = Join-Path $Dist 'SwarlexEasyDpi-Setup.exe'
+Copy-Item -LiteralPath $exe -Destination $exeS -Force
+
 # Guncelleyici her surumde bu dosyayla karsilastirir.
-foreach ($e in $exe, $exeP) {
+foreach ($e in $exe, $exeP, $exeS) {
     $hash = (Get-FileHash -LiteralPath $e -Algorithm SHA256).Hash.ToLowerInvariant()
     Set-Content -LiteralPath "$e.sha256" -Value "$hash  $([IO.Path]::GetFileName($e))" -Encoding ASCII
     Adim "Hazir: $e ($([math]::Round((Get-Item $e).Length / 1KB)) KB)"

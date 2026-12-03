@@ -53,6 +53,8 @@ $sha = "$exe.sha256"
 $lic = Join-Path $root 'dist\LICENSES.txt'
 $exeP = Join-Path $root 'dist\SwarlexEasyDpi-Portable.exe'
 $shaP = "$exeP.sha256"
+$exeS = Join-Path $root 'dist\SwarlexEasyDpi-Setup.exe'
+$shaS = "$exeS.sha256"
 
 # 3. commit on a release branch, pull request, merge into main
 $msg = "v$Version`: $Notes"
@@ -83,7 +85,7 @@ if (Test-Path -LiteralPath $log) {
 }
 $notesFile = Join-Path ([IO.Path]::GetTempPath()) "swarlexeasydpi-notes-$Version.md"
 [IO.File]::WriteAllText($notesFile, $body, (New-Object Text.UTF8Encoding $false))   # BOM'suz: ilk baslik bozulmasin
-& $gh release create "v$Version" $exe $sha $exeP $shaP $lic --repo $Repo --title "v$Version" --notes-file $notesFile --target main
+& $gh release create "v$Version" $exe $sha $exeS $shaS $exeP $shaP $lic --repo $Repo --title "v$Version" --notes-file $notesFile --target main
 $rc = $LASTEXITCODE
 Remove-Item -LiteralPath $notesFile -Force -ErrorAction SilentlyContinue
 if ($rc -ne 0) { throw 'gh release create failed' }

@@ -177,6 +177,7 @@ namespace SwarlexEasyDpi
         public int Dns = 0;               // sifreli DNS saglayicisi (Configs.DnsProviders)
         public int Mode = -1;             // -1 otomatik; >= 0 yalniz bu ayar (Configs.List)
         public bool LanShare;             // LAN paylasimi (telefon/konsol proxy), varsayilan kapali
+        public bool AntiCheatGuard = true; // oyun anti-hilesi calisirken duraklat (surucu kaldirilir)
         public string LanNet;             // paylasimin acildigi ag (agecidi MAC); baska agda kendiliginden acilmaz
         const int Version = 6;            // ayar listesi degisince eski indeks gecersiz (6: otomatik TTL, 6 ayar)
 
@@ -213,6 +214,7 @@ namespace SwarlexEasyDpi
                 if (kv.TryGetValue("dns", out v) && int.TryParse(v, out n) && n >= 0 && n < Configs.DnsProviders.Length) s.Dns = n;
                 if (kv.TryGetValue("mode", out v) && int.TryParse(v, out n) && n >= -1 && n < Configs.List.Length) s.Mode = n;
                 if (kv.TryGetValue("lan", out v)) s.LanShare = v == "1";
+                if (kv.TryGetValue("ac_guard", out v)) s.AntiCheatGuard = v != "0";
                 if (kv.TryGetValue("lan_net", out v) && System.Text.RegularExpressions.Regex.IsMatch(v, "^[0-9A-F]{2}(-[0-9A-F]{2}){5}$")) s.LanNet = v;
                 if (migrated) s.Save();   // yeni bicimde, okunan tercihlerle birlikte
             }
@@ -259,6 +261,7 @@ namespace SwarlexEasyDpi
                         "dns=" + Dns + Environment.NewLine +
                         "mode=" + Mode + Environment.NewLine +
                         "lan=" + (LanShare ? "1" : "0") + Environment.NewLine +
+                        "ac_guard=" + (AntiCheatGuard ? "1" : "0") + Environment.NewLine +
                         (LanNet != null ? "lan_net=" + LanNet + Environment.NewLine : "") +
                         (Lang != null ? "lang=" + Lang + Environment.NewLine : ""), Encoding.UTF8);
                 }
@@ -280,6 +283,7 @@ namespace SwarlexEasyDpi
         public bool Partial;       // dogrulanmamis: Discord'un tum uclari acik ama yakin siteler (Google) gecmedi
         public bool RobloxFail;    // acik: Discord ve siteler tamam, Roblox dogrulanamadi
         public string Vpn;         // acik bir VPN bagdastiricisi varsa adi (cakisabilir, gerekmez)
+        public string Paused;      // kapali: oyun anti-hilesi yuzunden duraklatildi (anti-hilenin adi)
     }
 
     // Gomulu GoodbyeDPI'yi kurar, calistirir, dogrular ve izler.
@@ -746,6 +750,10 @@ namespace SwarlexEasyDpi
 
         static void UnloadForeignDriver() { StopDriverServices(TimeSpan.FromSeconds(5)); }
 
+        // Cikista: motor durduktan sonra surucu yuklu kalmasin (WinDivert kendiliginden bosaltmiyor; oyun
+        // anti-hileleri program kapaliyken de goruyordu). Cikisi uzatmamak icin kisa bekler.
+        public static void UnloadDriverOnExit() { StopDriverServices(TimeSpan.FromSeconds(3)); }
+
         static bool StopDriverServices(TimeSpan wait)
         {
             bool ok = true;
@@ -858,12 +866,15 @@ namespace SwarlexEasyDpi
             }
         }
 
-        public void Stop()
+        public void Stop() { Stop(null); }
+
+        // pausedBy: oyun anti-hilesi yuzunden durduruldu (panelde "Duraklatildi: ..."), yoksa null.
+        public void Stop(string pausedBy)
         {
             int my;
             bool st;
             lock (gate) { my = ++gen; crashes = 0; KillLocked(); st = stuck; }
-            Raise(my, st ? State.Error : State.Off, st ? new Info { Error = "errStuck" } : new Info());
+            Raise(my, st ? State.Error : State.Off, st ? new Info { Error = "errStuck" } : new Info { Paused = pausedBy });
         }
 
         void KillLocked()
@@ -926,6 +937,38 @@ namespace SwarlexEasyDpi
         {
             return new Info { Dns = dohOn ? Configs.DnsName(c, runningDns) : null, Config = Configs.List[c], Partial = partial, Vpn = vpn, RobloxFail = robloxFail };
         }
+
+        // Oyun anti-hileleri: yalniz oyunla birlikte calisanlar (EAC, BattlEye). Riot Vanguard ve FACEIT surekli
+        // calisir: onlarda duraklatmak programi hep kapali tutardi (surucu acilamazsa zaten hata gosterilir).
+        // Windows hizmeti olarak bakilir (surec adi degil): ucuz (surec listesi taranmaz) ve yalniz yonetici
+        // hizmet kurabildigi icin siradan bir "EasyAntiCheat.exe" korumayi tetikleyip atlatmayi kapatamaz.
+        static readonly string[][] AntiCheats = {
+            new[] { "EasyAntiCheat", "Easy Anti-Cheat" }, new[] { "EasyAntiCheat_EOS", "Easy Anti-Cheat" },
+            new[] { "BEService", "BattlEye" }, new[] { "EAAntiCheat.GameService", "EA Javelin" },
+        };
+
+        // Calisan bir oyun anti-hilesi varsa adi, yoksa null.
+        public static string AntiCheatRunning()
+        {
+            foreach (var ac in AntiCheats)
+                if (ServiceRunning(ac[0])) return ac[1];
+            return null;
+        }
+
+        static bool ServiceRunning(string name)
+        {
+            try
+            {
+                using (var sc = new System.ServiceProcess.ServiceController(name))
+                    return sc.Status != System.ServiceProcess.ServiceControllerStatus.Stopped;
+            }
+            catch (Exception) { return false; }   // hizmet yok
+        }
+
+        // WinDivert surucusu yuklu mu (motor kapali olsa da: baska bir calisma ya da program birakmis olabilir).
+        public static bool DriverLoaded() { return ServiceRunning("WinDivert") || ServiceRunning("WinDivert14"); }
+
+        public Info LastInfo { get { lock (gate) return lastInfo; } }
 
         // Acik bir VPN tuneli (WireGuard/OpenVPN/...): trafik oradan gidiyorsa DPI atlatma gerekmez ve
         // WinDivert tunel arayuzunde beklendigi gibi calismayabilir (olculdu: Mullvad acikken QUIC engeli
