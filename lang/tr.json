@@ -129,5 +129,9 @@
   "suUpgrade": "Kurulu sürüm v{0}: v{1} sürümüne güncellenecek. Ayarlarınız korunur.",
   "suReinstall": "v{0} zaten kurulu: yeniden kurulacak, seçenekler uygulanacak. Ayarlarınız korunur.",
   "suNewerInstalled": "Daha yeni bir sürüm (v{0}) kurulu: o korunur, yalnız seçenekler uygulanır.",
-  "suUpdate": "Güncelle"
+  "suUpdate": "Güncelle",
+  "pingLine": "Ping: {0} ms (en yüksek {1} ms, kayıp {2}/10)",
+  "pingNoAdd": "Uygulamanın eklediği gecikme: yok",
+  "pingAdds": "Uygulamanın eklediği gecikme: ~{0} ms",
+  "pingNone": "Ping ölçülemedi"
 }

@@ -891,7 +891,15 @@ namespace SwarlexEasyDpi
 
         // Durum ve bildirim ayni kilit altinda: gec kalan eski bir "Baglaniyor" yeni "Kapali"nin ustune yazamaz.
         // Ag degisti / uykudan uyanildi: aciksa baglantiyi yeniden dogrula, gerekirse yeniden bagla.
+        int rechecking;   // ust uste ag degisikliginde ikinci bir denetim baslamasin
+
         public void Recheck()
+        {
+            if (Interlocked.Exchange(ref rechecking, 1) == 1) return;
+            try { RecheckInner(); } finally { Interlocked.Exchange(ref rechecking, 0); }
+        }
+
+        void RecheckInner()
         {
             int my; State was;
             lock (gate) { if (current != State.On && current != State.Unverified) return; my = gen; was = current; }
@@ -902,6 +910,7 @@ namespace SwarlexEasyDpi
             if (was == State.Unverified)
             {
                 var r = Check(true);
+                if (!r.Discord) { if (!Settle(my)) return; r = Check(true); }
                 if (r.Discord)
                 {
                     Log.Write("Ag degisikliginden sonra baglanti saglam" + (r.Ok ? "" : " (yalniz Discord)"));
@@ -918,18 +927,33 @@ namespace SwarlexEasyDpi
                     return;
                 }
             }
-            else if (Probe(false))
+            else
             {
-                Log.Write("Ag degisikliginden sonra baglanti saglam");
-                // VPN acildi/kapandiysa panel uyarisi guncellenir
-                string vpn = ActiveVpn();
-                lock (gate)
-                    if (my == gen && current == State.On && proc != null && !proc.HasExited && vpn != lastInfo.Vpn)
-                        Raise(my, State.On, LiveInfo(running, false, vpn, lastInfo.RobloxFail));
-                return;
+                bool ok = Probe(false);
+                if (!ok) { if (!Settle(my)) return; ok = Probe(false); }
+                if (ok)
+                {
+                    Log.Write("Ag degisikliginden sonra baglanti saglam");
+                    // VPN acildi/kapandiysa panel uyarisi guncellenir
+                    string vpn = ActiveVpn();
+                    lock (gate)
+                        if (my == gen && current == State.On && proc != null && !proc.HasExited && vpn != lastInfo.Vpn)
+                            Raise(my, State.On, LiveInfo(running, false, vpn, lastInfo.RobloxFail));
+                    return;
+                }
             }
             Log.Write("Ag degisikliginden sonra baglanti yok; yeniden baglaniliyor");
             Connect(false, my);
+        }
+
+        // Ag degisikligi cogu zaman kisa surer (Wi-Fi gecisi, IPv6 adres yenileme, VPN bagdastiricisi): ilk
+        // denetim basarisizsa motoru hemen yeniden baslatmadan (oyunda/sesli sohbette takilma) biraz bekleyip bir
+        // kez daha bakilir. Arada Kapat/Bagla ya da hata olduysa false: denetim orada biter (yeniden baglanilmaz).
+        bool Settle(int my)
+        {
+            Log.Write("Ag degisikliginden sonra denetim basarisiz; 4 sn sonra tekrar bakiliyor");
+            Thread.Sleep(4000);
+            lock (gate) return my == gen && (current == State.On || current == State.Unverified);
         }
 
         // Acik/dogrulanmamis durumun ayrintisi (gate altinda: dohOn okunur).
@@ -1040,6 +1064,54 @@ namespace SwarlexEasyDpi
                 else { res[i] = "Timeout"; try { reqs[i].Abort(); } catch (Exception) { } }
             }
             return res;
+        }
+
+        // Tanilama, gecikme: 1.1.1.1'e ICMP ping (motordan hic gecmez: hattin kendisi) ve ayni adrese TCP 443
+        // baglanma suresi (donen SYN/ACK motordan gecer). Ikisinin farki motorun ekledigi gecikmedir.
+        // Yaklasik: 1.1.1.1 ICMP'yi dusuk oncelikle cevaplayabilir; birkac ms'lik fark ayirt edilmez.
+        // Sonuc ms: { ping ortanca, ping en yuksek, kayip (/10), TCP ortanca }; olculemeyen -1.
+        public static int[] PingTest()
+        {
+            var host = new IPAddress(new byte[] { 1, 1, 1, 1 });
+            var icmp = new List<long>();
+            int lost = 0;
+            using (var p = new System.Net.NetworkInformation.Ping())
+                for (int i = 0; i < 10; i++)
+                {
+                    try
+                    {
+                        var r = p.Send(host, 1000);
+                        if (r.Status == System.Net.NetworkInformation.IPStatus.Success) icmp.Add(r.RoundtripTime); else lost++;
+                    }
+                    catch (System.Net.NetworkInformation.PingException) { lost++; }
+                    if (icmp.Count == 0 && lost >= 3) { lost = 10; break; }   // ICMP engelli: bekleme
+                    Thread.Sleep(100);
+                }
+            var tcp = new List<long>();
+            for (int i = 0, fails = 0; i < 10 && fails < 3; i++)
+            {
+                using (var s = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.InterNetwork, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp))
+                {
+                    var sw = Stopwatch.StartNew();
+                    try
+                    {
+                        var ar = s.BeginConnect(host, 443, null, null);
+                        if (ar.AsyncWaitHandle.WaitOne(1500)) { s.EndConnect(ar); tcp.Add((long)Math.Round(sw.Elapsed.TotalMilliseconds)); }
+                        else
+                        {
+                            fails++;
+                            s.Close();   // bekleyen baglanmayi iptal et, sonucunu topla (gozlenmeyen hata kalmasin)
+                            try { s.EndConnect(ar); } catch (Exception) { }
+                        }
+                    }
+                    catch (System.Net.Sockets.SocketException) { fails++; }
+                }
+                Thread.Sleep(100);
+            }
+            icmp.Sort(); tcp.Sort();
+            return new[] {
+                icmp.Count > 0 ? (int)icmp[icmp.Count / 2] : -1, icmp.Count > 0 ? (int)icmp[icmp.Count - 1] : -1,
+                lost, tcp.Count > 0 ? (int)tcp[tcp.Count / 2] : -1 };
         }
 
         void Raise(int my, State st, Info info)

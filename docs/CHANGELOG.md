@@ -2,6 +2,18 @@
 
 All notable changes. Downloads: [Releases](https://github.com/swarlex/SwarlexEasyDpi/releases).
 
+## 1.1.8
+
+### Added
+- **Ping in the site test** (right-click > *Test sites*): measures ping to 1.1.1.1 (highest value and loss too) and
+  says whether the app itself adds any delay, by comparing a ping that never passes the bypass with a connection
+  that does. In our tests the app added none.
+
+### Fixed
+- **Fewer stalls after a network change:** a short network change (Wi-Fi switch, IPv6 address renewal, a VPN adapter
+  coming up) could restart the bypass engine and stall games or voice for a few seconds. The connection is now checked
+  again after a moment and the engine restarts only if it is really down.
+
 ## 1.1.7
 
 ### Fixed

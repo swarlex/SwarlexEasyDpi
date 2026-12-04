@@ -199,6 +199,9 @@ namespace SwarlexEasyDpi
             Check("site test: one result per site", sites.Length == Engine.TestSites.Length && sites.All(s => !string.IsNullOrEmpty(s)));
             Console.WriteLine("  site test: " + string.Join(", ", Enumerable.Range(0, sites.Length).Select(i => Engine.TestSites[i][0] + "=" + sites[i])));
             Console.WriteLine("  vpn: " + (Engine.ActiveVpn() ?? "(yok)"));
+            var lat = Engine.PingTest();
+            Check("ping test: 4 values", lat.Length == 4);   // ag hatasi testi dusurmesin
+            Console.WriteLine("  ping 1.1.1.1: median " + lat[0] + " ms, max " + lat[1] + " ms, lost " + lat[2] + "/10, tcp 443 median " + lat[3] + " ms");
 
             // LAN paylasimi (yonetici gerekmez): PAC, CONNECT tuneli, duz HTTP; yerel ag / bu bilgisayar reddedilir
             string lanErr = null;
