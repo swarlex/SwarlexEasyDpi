@@ -358,11 +358,20 @@ namespace SwarlexEasyDpi
                     bool ok = res[i] == "ok";
                     if (!seen.ContainsKey(g)) { seen[g] = ok; groups.Add(g); } else seen[g] &= ok;
                 }
+                // gecikme: site istekleri bittikten sonra (yuk olcumu bozmasin)
+                int[] pg = Engine.PingTest();
+                int added = pg[0] >= 0 && pg[3] >= 0 ? Math.Max(0, pg[3] - pg[0]) : -1;
+                log.Append(Environment.NewLine + "    Ping 1.1.1.1: ortanca " + pg[0] + " ms, en yuksek " + pg[1] + " ms, kayip " + pg[2] +
+                    "/10; TCP 443 (motordan gecer): ortanca " + pg[3] + " ms");
                 Log.Write(log.ToString());
                 var parts = new List<string>();
                 foreach (var g in groups) parts.Add(g + (seen[g] ? " ✓" : " ✗"));
-                string summary = string.Join("  ·  ", parts.ToArray()) + Environment.NewLine + Strings.T("siteDetails");
-                string shortSum = string.Join("  ", parts.ToArray());
+                // "eklenen gecikme" yalniz motor acikken ve VPN yokken anlamli (VPN'in gecikmesi uygulamaya yazilmasin)
+                if (st != State.On && st != State.Unverified || vpn != null) added = -1;
+                string ping = pg[0] < 0 ? Strings.T("pingNone") : Strings.T("pingLine", pg[0], pg[1], pg[2]) + Environment.NewLine +
+                    (added < 0 ? "" : added <= 5 ? Strings.T("pingNoAdd") : Strings.T("pingAdds", added));
+                string summary = string.Join("  ·  ", parts.ToArray()) + Environment.NewLine + ping.TrimEnd() + Environment.NewLine + Strings.T("siteDetails");
+                string shortSum = string.Join("  ", parts.ToArray()) + (pg[0] >= 0 ? "  ·  " + pg[0] + " ms" : "");
                 Ui(delegate { testing = false; lastTest = shortSum; tray.Balloon(summary); flyout.RefreshMenu(); });
               }
               catch (Exception ex)

@@ -129,5 +129,9 @@
   "suUpgrade": "Installed version v{0}: it will be updated to v{1}. Your settings are kept.",
   "suReinstall": "v{0} is already installed: it will be reinstalled and the options applied. Your settings are kept.",
   "suNewerInstalled": "A newer version (v{0}) is installed: it is kept, only the options are applied.",
-  "suUpdate": "Update"
+  "suUpdate": "Update",
+  "pingLine": "Ping: {0} ms (highest {1} ms, lost {2}/10)",
+  "pingNoAdd": "Delay added by the app: none",
+  "pingAdds": "Delay added by the app: ~{0} ms",
+  "pingNone": "Ping could not be measured"
 }
