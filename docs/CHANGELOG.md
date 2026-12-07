@@ -2,6 +2,15 @@
 
 All notable changes. Downloads: [Releases](https://github.com/swarlex/SwarlexEasyDpi/releases).
 
+## 1.1.9
+
+### Fixed
+- **"Driver error 1058" when another GoodbyeDPI was running:** the app closed the other GoodbyeDPI at start but then
+  tried to connect while that program's packet driver was still loaded, and every setting failed until *Repair
+  internet* was pressed. It now removes that driver first, and on error 1058 removes it and tries again by itself.
+- The log now shows the address a site resolved to when its certificate is rejected, so a blocked DNS answer (the
+  ISP's block page) can be told apart from a broken setting.
+
 ## 1.1.8
 
 ### Added
