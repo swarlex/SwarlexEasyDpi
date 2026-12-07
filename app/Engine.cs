@@ -390,9 +390,11 @@ namespace SwarlexEasyDpi
             return a.Length == b.Length && Convert.ToBase64String(h.ComputeHash(a)) == Convert.ToBase64String(h.ComputeHash(b));
         }
 
-        // Eski GoodbyeDPI servisi/surecleri WinDivert'i tutuyorsa cakisir.
+        // Eski GoodbyeDPI servisi/surecleri WinDivert'i tutuyorsa cakisir. Kapatildiysa surucusu de bosaltilir:
+        // hemen ardindan baglanmak, o surucu bosalirken 1058 ile basarisiz oluyordu (kullanici kaydi).
         public static void StopForeign()
         {
+            bool stopped = false;
             try
             {
                 using (var sc = new System.ServiceProcess.ServiceController("GoodbyeDPI"))
@@ -401,16 +403,18 @@ namespace SwarlexEasyDpi
                         Log.Write("Cakisan GoodbyeDPI servisi durduruluyor");
                         sc.Stop();
                         sc.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(10));
+                        stopped = true;   // zaman asiminda istisna: surucusunu tutan servis calisirken durdurulmaz
                     }
             }
             catch (InvalidOperationException) { }
             catch (Exception ex) { Log.Write("GoodbyeDPI servisi durdurulamadi: " + ex.Message); }
             foreach (var p in Process.GetProcessesByName("goodbyedpi"))
             {
-                try { Log.Write("Cakisan goodbyedpi kapatiliyor (" + p.Id + ")"); p.Kill(); p.WaitForExit(3000); }
+                try { Log.Write("Cakisan goodbyedpi kapatiliyor (" + p.Id + ")"); p.Kill(); if (p.WaitForExit(3000)) stopped = true; }
                 catch (Exception) { }
                 finally { p.Dispose(); }
             }
+            if (stopped) StopDriverServices(TimeSpan.FromSeconds(5));
         }
 
         // ---- surec ----
@@ -543,7 +547,9 @@ namespace SwarlexEasyDpi
                 {
                     var r = ex.Response as HttpWebResponse;
                     if (r != null) { int code = (int)r.StatusCode; r.Close(); if (!needOk) return true; Log.Write("  dogrulama: " + code + " (" + url + ")"); return false; }
-                    if (ex.Status != WebExceptionStatus.RequestCanceled) Log.Write("  dogrulama: " + ex.Status + " (" + url + ")");
+                    if (ex.Status == WebExceptionStatus.TrustFailure)   // adres ayri: dogrulama beklemesin
+                        System.Threading.Tasks.Task.Factory.StartNew(() => Log.Write("  dogrulama: TrustFailure (" + url + ") -> " + Resolved(url)));
+                    else if (ex.Status != WebExceptionStatus.RequestCanceled) Log.Write("  dogrulama: " + ex.Status + " (" + url + ")");
                     return false;
                 }
                 catch (Exception ex) { Log.Write("  dogrulama hatasi: " + ex.Message + " (" + url + ")"); return false; }
@@ -579,11 +585,33 @@ namespace SwarlexEasyDpi
                 foreach (var a in t.Result)
                 {
                     if (a.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
-                    if (Array.IndexOf(BlockPages, a.ToString()) >= 0 || IsBogon(a.GetAddressBytes())) return true;
+                    if (BlockedAnswer(a)) return true;
                 }
             }
             return false;
         }
+
+        // Tanilama: sertifika hatasinda adin cozuldugu adres. ISS engel sayfasi ya da bogon ise DNS zehirli demektir
+        // (sifreli DNS'li ayarda: sifreli DNS o an calismamis, sistem DNS'ine dusulmus).
+        static string Resolved(string url)
+        {
+            try
+            {
+                var t = Dns.GetHostAddressesAsync(new Uri(url).Host);
+                if (!t.Wait(1000)) return "?";
+                var parts = new List<string>();
+                foreach (var a in t.Result)
+                {
+                    if (a.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
+                    string s = a.ToString();
+                    parts.Add(BlockedAnswer(a) ? s + " (engel sayfasi/zehirli DNS)" : s);
+                }
+                return parts.Count > 0 ? string.Join(", ", parts.ToArray()) : "IPv4 yok";
+            }
+            catch (Exception) { return "?"; }
+        }
+
+        static bool BlockedAnswer(IPAddress a) { return Array.IndexOf(BlockPages, a.ToString()) >= 0 || IsBogon(a.GetAddressBytes()); }
 
         static bool IsBogon(byte[] b)
         {
@@ -653,8 +681,14 @@ namespace SwarlexEasyDpi
                     Log.Write("goodbyedpi kapandi" + (oe != 0 ? " (WinDivert hata " + oe + ": " + new System.ComponentModel.Win32Exception(oe).Message + ")" : ""));
                     if (oe == 0) continue;
                     driverErr = oe;
-                    // baska bir programin farkli surumlu WinDivert surucusu yuklu: bir kez durdurup ayni ayari tekrar dene
-                    if (oe == 654 && !unloaded) { unloaded = true; UnloadForeignDriver(); n--; continue; }
+                    // baska bir programin farkli surumlu WinDivert surucusu yuklu (654) ya da bosalmakta olan bir surucu
+                    // (1058, or. az once kapatilan GoodbyeDPI'ninki): bir kez durdurup ayni ayari tekrar dene
+                    if ((oe == 654 || oe == 1058) && !unloaded)
+                    {
+                        unloaded = true;
+                        lock (gate) { if (my != gen) return; KillLocked(); }   // kendi sifreli DNS tutamacimiz surucuyu tutmasin
+                        UnloadForeignDriver(); n--; continue;
+                    }
                     // surucunun kendisi acilamiyor: her ayarda ayni olur, digerlerini bosuna deneme
                     if (DriverWide(oe)) break;
                     continue;
@@ -742,8 +776,8 @@ namespace SwarlexEasyDpi
             }
         }
 
-        // Baska bir DPI programindan kalan farkli surumlu WinDivert surucusunu durdurur (654). Kendi
-        // surucumuz bu noktada yuklu degil (filtre acilamadi).
+        // Baska bir DPI programindan kalan (654) ya da bosalmakta olan (1058) WinDivert surucusunu durdurur. Kendi
+        // tutamaclarimiz (motor, sifreli DNS) once kapatilir.
         // Interneti onar: motor durduktan sonra surucuyu de kaldirir. Suren sifreli DNS isleri tutamaci ~10 sn
         // tutabildigi icin daha uzun beklenir. true: surucu durdu ya da zaten yoktu.
         public static bool StopOwnDriver() { return StopDriverServices(TimeSpan.FromSeconds(15)); }
