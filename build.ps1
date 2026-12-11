@@ -106,7 +106,7 @@ $wpf = Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirect
 $ref = @('-r:System.dll', '-r:System.Drawing.dll', '-r:System.Windows.Forms.dll', '-r:System.ServiceProcess.dll', '-r:System.Core.dll',
          '-r:System.Web.Extensions.dll', '-r:System.Xaml.dll', "-r:$wpf\PresentationFramework.dll", "-r:$wpf\PresentationCore.dll", "-r:$wpf\WindowsBase.dll")
 $ortak = @('-nologo', '-codepage:65001', '-platform:x64', '-optimize+')
-$ortakKaynak = 'Engine.cs', 'Native.cs', 'Tray.cs', 'Flyout.cs', 'Strings.cs', 'Updater.cs', 'LanShare.cs', 'TrayApp.cs', 'Setup.cs' | ForEach-Object { Join-Path $app $_ }
+$ortakKaynak = 'Engine.cs', 'Native.cs', 'Tray.cs', 'Flyout.cs', 'Strings.cs', 'Updater.cs', 'LanShare.cs', 'TrayApp.cs', 'SettingsWindow.cs', 'Setup.cs' | ForEach-Object { Join-Path $app $_ }
 
 # Surum VERSION dosyasindan exe'ye islenir (guncelleyici GitHub'daki son surumle karsilastirir).
 $surum = (Get-Content -LiteralPath (Join-Path $Kok 'VERSION') -Raw).Trim()

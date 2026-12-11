@@ -21,11 +21,10 @@ namespace SwarlexEasyDpi
     // Menu satiri (Segoe Fluent Icons kod noktasi + metin).
     internal sealed class MenuItem
     {
-        public string Glyph, Text, Sub, Tail;
+        public string Glyph, Text, Sub;
         public bool Check, Marked, Indent, KeepOpen, Disabled;
         public Action Action;
         public bool Separator;
-        public string Side;      // dolu: tiklayinca menunun yaninda bu yan pencere acilir ("lang" / "prefs")
         public static MenuItem Line() { return new MenuItem { Separator = true }; }
     }
 
@@ -33,15 +32,8 @@ namespace SwarlexEasyDpi
     {
         public event Action ToggleClicked;
         public Func<List<MenuItem>> MenuItems;   // menu her acilista yeniden kurulur
-        public Func<string, List<MenuItem>> SideItems;   // yan pencere (Dil / Tercihler) satirlari
         public bool Animate = true;              // tercih: acilis animasyonu
         public string ThemeMode = "auto";        // tercih: auto (gorev cubugu gibi) | dark | light
-
-        // Menunun yaninda acilan yan pencere (SwarlexBattery'deki Tercihler penceresi gibi).
-        Window side;
-        readonly ContentControl sideBody = new ContentControl { Focusable = false };
-        IntPtr sideHwnd;
-        string sideKind;
 
         const double Btn = 136, Stroke = 6;
 
@@ -82,17 +74,6 @@ namespace SwarlexEasyDpi
             win.SourceInitialized += delegate { hwnd = new WindowInteropHelper(win).Handle; Win.ToolWindow(hwnd); Win.FlyoutFrame(hwnd, !light); };
             win.Deactivated += delegate { CloseUnlessFocused(); };
             win.KeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) Close(); };
-            side = new Window
-            {
-                WindowStyle = WindowStyle.None, AllowsTransparency = false, ShowInTaskbar = false, Topmost = true, ShowActivated = false,
-                ResizeMode = ResizeMode.NoResize, SizeToContent = SizeToContent.Height, Width = 320,
-                FontFamily = win.FontFamily, Title = "SwarlexEasyDpi",
-            };
-            side.Content = new Border { Padding = new Thickness(8), Child = sideBody, Focusable = false };
-            side.SourceInitialized += delegate { sideHwnd = new WindowInteropHelper(side).Handle; Win.ToolWindow(sideHwnd); Win.FlyoutFrame(sideHwnd, !light); };
-            side.Deactivated += delegate { CloseUnlessFocused(); };
-            side.KeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) Close(); };
-            new WindowInteropHelper(side).EnsureHandle();
             ApplyTheme();
             panelView = BuildPanel();
             Apply(false);
@@ -117,7 +98,6 @@ namespace SwarlexEasyDpi
             muted = light ? Color.FromRgb(96, 96, 96) : Color.FromRgb(160, 160, 160);
             track = light ? Color.FromArgb(40, 0, 0, 0) : Color.FromArgb(46, 255, 255, 255);
             win.Background = new SolidColorBrush(panel);
-            if (side != null) side.Background = win.Background;
             fgBrush.Color = fg; mutedBrush.Color = muted; trackBrush.Color = track;
             faceBrush.BeginAnimation(SolidColorBrush.ColorProperty, null); faceBrush.Color = surface; // eski hover animasyonu yeni temayi ezmesin
             accentBrush.Color = C(light ? Art.GreenLight : Art.Green);
@@ -128,7 +108,6 @@ namespace SwarlexEasyDpi
             rowStyle = (Style)XamlReader.Parse(string.Format(xaml, "Transparent", hover));
             rowStyleMarked = (Style)XamlReader.Parse(string.Format(xaml, hover, hover));
             if (hwnd != IntPtr.Zero) Win.FlyoutFrame(hwnd, !light);
-            if (sideHwnd != IntPtr.Zero) Win.FlyoutFrame(sideHwnd, !light);
         }
 
         static Color C(System.Drawing.Color c) { return Color.FromArgb(c.A, c.R, c.G, c.B); }
@@ -331,13 +310,11 @@ namespace SwarlexEasyDpi
 
         Border MenuRow(MenuItem it)
         {
-            if (it.Side != null) { it.Marked = sideKind == it.Side; it.Tail = "E76C"; it.KeepOpen = true; }
             var b = new Border { Padding = new Thickness(10, 7, 10, 7), CornerRadius = new CornerRadius(4), Cursor = it.Disabled ? Cursors.Arrow : Cursors.Hand,
                                  Style = it.Marked ? rowStyleMarked : rowStyle, Opacity = it.Disabled ? 0.5 : 1 };
             var g = new Grid();
             foreach (var w in new[] { new GridLength(it.Glyph != null || it.Indent ? 26 : 0), new GridLength(1, GridUnitType.Star), GridLength.Auto }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
             if (it.Glyph != null) { var ic = Glyph(it.Glyph, fgBrush, 13); ic.VerticalAlignment = VerticalAlignment.Center; g.Children.Add(ic); }
-            if (it.Tail != null) { var t = Glyph(it.Tail, mutedBrush, 10); t.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(t, 2); g.Children.Add(t); }
             UIElement label = Text(it.Text, fgBrush, 13, false);
             if (!string.IsNullOrEmpty(it.Sub)) { var two = new StackPanel(); two.Children.Add(label); two.Children.Add(Text(it.Sub, mutedBrush, 11, false)); label = two; }
             Grid.SetColumn(label, 1); g.Children.Add(label);
@@ -348,7 +325,6 @@ namespace SwarlexEasyDpi
                 {
                     try
                     {
-                        if (it.Side != null) { ToggleSide(it.Side); return; }
                         if (!it.KeepOpen) Close();
                         if (it.Action != null) it.Action();
                         if (it.KeepOpen) RefreshMenu();
@@ -368,65 +344,25 @@ namespace SwarlexEasyDpi
             return root;
         }
 
-        FrameworkElement BuildSide(string kind)
-        {
-            var root = new StackPanel();
-            if (SideItems != null)
-                foreach (var it in SideItems(kind))
-                    root.Children.Add(it.Separator ? (UIElement)new Border { Height = 1, Background = lineBrush, Margin = new Thickness(4, 5, 4, 5) } : MenuRow(it));
-            return root;
-        }
-
-        void ToggleSide(string kind)
-        {
-            if (sideKind == kind) { CloseSide(); RefreshMenu(); return; }
-            sideKind = kind;
-            side.Width = kind == "lang" ? 200 : 330;
-            sideBody.Content = BuildSide(kind);
-            if (!side.IsVisible) { side.Left = -20000; side.Top = -20000; side.Show(); }
-            side.UpdateLayout();
-            PlaceSide();
-            if (Animate) Slide(side, false);
-            RefreshMenu();
-        }
-
-        void CloseSide() { sideKind = null; if (side.IsVisible) side.Hide(); }
-
-        // Odak ne menude ne yan pencerede ise kapat (ikisi arasinda gecis kapatmasin).
+        // Odak gidince kapat (arka planda: tiklamanin kendisi once islensin).
         void CloseUnlessFocused()
         {
             win.Dispatcher.BeginInvoke(new Action(delegate
             {
-                if (open != null && !win.IsActive && !side.IsActive) Close();
+                if (open != null && !win.IsActive) Close();
             }), System.Windows.Threading.DispatcherPriority.Background);
         }
 
-        // Menunun saginda (yer yoksa solunda); gorev cubugu alttaysa alt kenarlari hizali.
-        void PlaceSide()
-        {
-            if (sideHwnd == IntPtr.Zero || hwnd == IntPtr.Zero) return;
-            var scr = Forms.Screen.FromPoint(anchor);
-            var wa = Win.AreaOutsideTaskbar(scr.Bounds, scr.WorkingArea);
-            int mx, my, mw, mh, w, h;
-            if (!Win.WindowRect(hwnd, out mx, out my, out mw, out mh) || !Win.WindowSize(sideHwnd, out w, out h)) return;
-            double scale = Win.DpiScale(anchor);
-            int gap = (int)Math.Round(4 * scale), m = (int)Math.Round(8 * scale);
-            int x = mx + mw + gap;
-            if (x + w > wa.Right - m) x = Math.Max(wa.Left + m, mx - w - gap);
-            int y = above ? my + mh - h : my;
-            y = Math.Max(wa.Top + m, Math.Min(wa.Bottom - h - m, y));
-            Win.MoveTo(sideHwnd, x, y);
-        }
+        public event Action Refreshed;   // durum/ayar degisti (ayarlar penceresi de guncellensin)
 
         public void RefreshMenu()
         {
+            var r = Refreshed; if (r != null) r();
             if (open != "menu") return;
-            if (sideKind != null) { sideBody.Content = BuildSide(sideKind); side.UpdateLayout(); }
             body.Content = BuildMenu();
             // satir eklenip cikinca alt kenar gorev cubugunun ustunde kalsin
             win.UpdateLayout();
             Place();
-            if (sideKind != null) PlaceSide();
         }
 
         // ---------------------------------------------------------------- acma / kapama
@@ -443,7 +379,6 @@ namespace SwarlexEasyDpi
         {
             if (open == "menu") { Close(); return; }
             if (JustClosed("menu")) return;
-            CloseSide();
             open = "menu";
             ApplyTheme();
             win.Width = 270;
@@ -453,7 +388,6 @@ namespace SwarlexEasyDpi
 
         public void ShowPanel(System.Drawing.Point at)
         {
-            CloseSide();
             open = "panel";
             ApplyTheme();
             win.Width = 300;
@@ -479,7 +413,6 @@ namespace SwarlexEasyDpi
             lastClosed = open; lastClosedAt = DateTime.Now;
             open = null;
             win.Hide();
-            CloseSide();
             // gizliyken sonsuz animasyonlar islemci harcamasin; panel acilinca Apply yeniden baslatir
             glow.BeginAnimation(UIElement.OpacityProperty, null);
             spin.BeginAnimation(RotateTransform.AngleProperty, null);
@@ -505,20 +438,19 @@ namespace SwarlexEasyDpi
             if (el == null) return;
             el.BeginAnimation(UIElement.OpacityProperty, null); el.Opacity = 1; el.RenderTransform = null;
             if (!Animate) return;
-            Slide(win, true);
+            Slide(win);
         }
 
-        // Icerik gorev cubugu yonunden (yan pencere: yandan) kayarak ve belirerek gelir.
-        void Slide(Window w, bool vertical)
+        // Icerik gorev cubugu yonunden kayarak ve belirerek gelir.
+        void Slide(Window w)
         {
             var el = w.Content as FrameworkElement;
             if (el == null) return;
-            var tt = vertical ? new TranslateTransform(0, above ? 14 : -14) : new TranslateTransform(-10, 0);
+            var tt = new TranslateTransform(0, above ? 14 : -14);
             el.RenderTransform = tt;
             var dur = Ms(200); var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             el.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, dur) { EasingFunction = ease });
-            if (vertical) tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(tt.Y, 0, dur) { EasingFunction = ease });
-            else tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(tt.X, 0, dur) { EasingFunction = ease });
+            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(tt.Y, 0, dur) { EasingFunction = ease });
         }
 
         // Tema tercihi degisince: renkler, satir stilleri ve acik pencereler yeniden.

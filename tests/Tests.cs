@@ -58,10 +58,11 @@ namespace SwarlexEasyDpi
             Check("quote", Engine.Quote(@"C:\Program Files\x.exe") == @"""C:\Program Files\x.exe""" && Engine.Quote("ab") == "ab");
 
             // diller: her anahtar iki dilde de var
-            Strings.Load("en"); string en = Strings.T("stOn"), enLang = Strings.T("language");
-            Strings.Load("tr"); string tr = Strings.T("stOn"), trLang = Strings.T("language");
-            Check("lang en", en == "On" && enLang.Contains("English"));
-            Check("lang tr", tr == "Açık" && trLang.Contains("Türkçe"));
+            Strings.Load("en"); string en = Strings.T("stOn"), enSet = Strings.T("settingsTitle");
+            Strings.Load("tr"); string tr = Strings.T("stOn"), trSet = Strings.T("settingsTitle");
+            Check("lang en", en == "On" && enSet == "Settings");
+            Check("lang tr", tr == "Açık" && trSet == "Ayarlar");
+            Check("lang list (settings picker)", Strings.Languages.Length == 2 && Strings.Languages[0][1] == "Türkçe" && Strings.Languages[1][1] == "English");
             Check("lang format", Strings.T("subTrying", 2, 4).Contains("2/4"));
             Check("lang fallback key", Strings.T("yok_boyle_anahtar") == "yok_boyle_anahtar");
             // iki dil dosyasinda ayni anahtarlar (eksik ceviri olmasin)
@@ -97,30 +98,16 @@ namespace SwarlexEasyDpi
                 return new List<MenuItem> {
                     new MenuItem { Glyph = "E7E8", Text = Strings.T("disconnect") },
                     MenuItem.Line(),
-                    new MenuItem { Glyph = "E774", Text = Strings.T("language"), Side = "lang" },
-                    new MenuItem { Glyph = "E713", Text = Strings.T("prefs"), Side = "prefs" },
+                    new MenuItem { Glyph = "E713", Text = Strings.T("prefs") },
                     new MenuItem { Glyph = "E895", Text = Strings.T("upToDateRow", "1.1.0"), Check = true, Sub = Strings.T("lastChecked", Strings.T("justNow")) },
                     new MenuItem { Glyph = "E9D9", Text = Strings.T("diagnostics") },
                     new MenuItem { Glyph = "E8BB", Text = Strings.T("exit") },
                 };
             };
             f.RenderTo(Path.Combine(outDir, "menu.png"), "menu");
-            // Tercihler yan penceresi (onizleme icin menu olarak cizilir)
-            f.MenuItems = delegate
-            {
-                return new List<MenuItem> {
-                    new MenuItem { Text = Strings.T("autoConnect"), Sub = Strings.T("autoConnectSub"), Check = true },
-                    new MenuItem { Text = Strings.T("startWithWindows"), Sub = Strings.T("startWithWindowsSub"), Check = true },
-                    new MenuItem { Text = Strings.T("keepIcon"), Sub = Strings.T("keepIconSub"), Check = true },
-                    MenuItem.Line(),
-                    new MenuItem { Text = Strings.T("animation"), Sub = Strings.T("animationSub"), Check = true },
-                    new MenuItem { Text = Strings.T("theme", Strings.T("themeAuto")), Sub = Strings.T("themeAutoSub") },
-                    MenuItem.Line(),
-                    new MenuItem { Text = Strings.T("autoUpdate"), Sub = Strings.T("autoUpdateSub"), Check = true },
-                };
-            };
-            f.RenderTo(Path.Combine(outDir, "prefs.png"), "menu");
+            new TrayApp.SettingsView(null, new Settings()).RenderPages(outDir);   // ayarlar penceresi, sayfa sayfa
             Check("previews", File.Exists(Path.Combine(outDir, "panel-on.png")) && File.Exists(Path.Combine(outDir, "menu.png")));
+            Check("settings window pages", File.Exists(Path.Combine(outDir, "settings-general.png")) && File.Exists(Path.Combine(outDir, "settings-about.png")));
 
             // kurulum sihirbazi sayfalari (onizleme) ve "duraklatildi" paneli
 
