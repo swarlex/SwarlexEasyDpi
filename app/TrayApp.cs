@@ -46,7 +46,6 @@ namespace SwarlexEasyDpi
             engine.Changed += delegate(State st, Info i) { Ui(delegate { OnState(st, i); }); };
             flyout.ToggleClicked += Toggle;
             flyout.MenuItems = MenuItems;
-            flyout.SideItems = SideItems;
             flyout.Refreshed += delegate { if (settingsView != null) try { settingsView.Refresh(); } catch (Exception ex) { Log.Write("Ayarlar penceresi: " + ex.Message); } };
             flyout.Animate = settings.Animation;
             flyout.ThemeMode = settings.Theme;
@@ -237,7 +236,8 @@ namespace SwarlexEasyDpi
 
         // ---------------------------------------------------------------- menu
 
-        // Sag tik menusu (SwarlexBattery duzeni): ust satirda ana eylem, Dil yan pencerede, Ayarlar ayri pencerede.
+        // Sag tik menusu (SwarlexBattery duzeni): ana eylem, Ayarlar, guncelleme, Tanilama, Cikis. Diger her sey
+        // ayarlar penceresinde (SettingsWindow.cs); acik LAN paylasiminin adresi (panoya) burada da gorunur.
         List<MenuItem> MenuItems()
         {
             var l = new List<MenuItem>();
@@ -246,40 +246,17 @@ namespace SwarlexEasyDpi
                     Text = updateBusy == "install" ? Strings.T("downloading", update.Version) : Strings.T("update", update.Version), Action = InstallUpdate });
             l.Add(new MenuItem { Glyph = "E7E8", Text = Strings.T(engine.Active ? "disconnect" : "connect"), Disabled = starting, Action = Toggle });
             l.Add(MenuItem.Line());
-            l.Add(new MenuItem { Glyph = "E774", Text = Strings.T("language"), Side = "lang" });
             l.Add(new MenuItem { Glyph = "E713", Text = Strings.T("prefs"), Action = delegate { OpenSettings(null); } });
-            l.Add(new MenuItem { Glyph = "E9E9", Text = Strings.T("modeMenu", settings.Mode < 0 ? Strings.T("modeAuto") : Strings.T(Configs.NameKey(settings.Mode)) + (Configs.Doh[settings.Mode] ? " + DoH" : "")), Side = "mode" });
-            l.Add(new MenuItem { Glyph = "E72E", Text = Strings.T("dnsMenu", Configs.DnsProviders[settings.Dns]), Side = "dns" });
-            l.Add(new MenuItem { Glyph = "E90F", Text = Strings.T("fixMenu"), Side = "fix" });
             string sub = lastCheck.HasValue ? Strings.T("lastChecked", Ago(lastCheck.Value)) : null;
             if (Paths.Portable) { }   // guncelleme satiri yok: tasinabilir surum kendini guncellemez
             else if (updateBusy == "check") l.Add(new MenuItem { Glyph = "E895", Text = Strings.T("checking"), Disabled = true });
             else if (lastResult == "uptodate") l.Add(new MenuItem { Glyph = "E895", Text = Strings.T("upToDateRow", Updater.Current), Check = true, Sub = sub, KeepOpen = true, Action = delegate { CheckUpdates(true); } });
             else if (lastResult == "error") l.Add(new MenuItem { Glyph = "E7BA", Text = Strings.T("checkFailedRow"), Sub = sub, KeepOpen = true, Action = delegate { CheckUpdates(true); } });
             else l.Add(new MenuItem { Glyph = "E895", Text = Strings.T("checkUpdates", Updater.Current), Sub = sub, KeepOpen = true, Action = delegate { CheckUpdates(true); } });
-            // Bağlanırken kapalı: ayar test sırasında değişir ve sonuç hiçbir ayarı anlatmaz. Son sonuç alt satırda (balon kaçabilir).
-            l.Add(new MenuItem { Glyph = "E721", Text = Strings.T(testing ? "siteTesting" : "siteTest"), Sub = lastTest, Disabled = testing || !ready || engine.Current == State.Connecting, KeepOpen = true, Action = SiteTest });
-            // LAN paylasimi aciksa: telefon/konsola girilecek adres (tiklayinca panoya)
             if (lan != null)
                 l.Add(new MenuItem { Glyph = "E8EA", Text = Strings.T("lanRow", lan.ProxyText), Sub = "PAC: " + lan.PacUrl, KeepOpen = true, Action = CopyLanAddress });
             l.Add(new MenuItem { Glyph = "E9D9", Text = Strings.T("diagnostics"), Action = OpenLog });
             l.Add(new MenuItem { Glyph = "E8BB", Text = Strings.T("exit"), Action = delegate { Shutdown(); if (Exit != null) Exit(); } });
-            return l;
-        }
-
-        // Yan pencere: "lang" = diller; "mode" / "dns" / "fix" (bkz. MoreSideItems). Tercihler: SettingsWindow.cs.
-        List<MenuItem> SideItems(string kind)
-        {
-            var l = new List<MenuItem>();
-            if (kind == "mode" || kind == "dns" || kind == "fix") return MoreSideItems(kind);
-            if (kind == "lang")
-            {
-                foreach (var lang in Strings.Languages)
-                {
-                    string code = lang[0];
-                    l.Add(new MenuItem { Text = lang[1], Check = Strings.Lang == code, KeepOpen = true, Action = delegate { SetLanguage(code); } });
-                }
-            }
             return l;
         }
 
@@ -298,7 +275,7 @@ namespace SwarlexEasyDpi
         }
 
         bool testing;
-        string lastTest;   // son site testinin özeti (menüde)
+        string lastTest;   // son site testinin özeti (Ayarlar > Sorun giderme kartinda)
 
         // Tanilama: Discord/Roblox/Google/YouTube'a o anki ayarla baglanmayi dener; ozet balonda,
         // ayrinti kayitta (Tanilama ile acilir; hata bildiriminde gonderilebilir).
@@ -354,38 +331,6 @@ namespace SwarlexEasyDpi
         }
 
         // ---------------------------------------------------------------- ayar, DNS, sorun giderme
-
-        // Yan pencereler: "mode" = otomatik ya da elle ayar, "dns" = sifreli DNS saglayicisi, "fix" = sorun giderme.
-        List<MenuItem> MoreSideItems(string kind)
-        {
-            var l = new List<MenuItem>();
-            if (kind == "mode")
-            {
-                l.Add(new MenuItem { Text = Strings.T("modeAuto"), Sub = Strings.T("modeAutoSub"), Check = settings.Mode < 0, KeepOpen = true, Action = delegate { SetMode(-1); } });
-                l.Add(MenuItem.Line());
-                for (int i = 0; i < Configs.List.Length; i++)
-                {
-                    int c = i;
-                    l.Add(new MenuItem { Text = Strings.T(Configs.NameKey(c)) + (Configs.Doh[c] ? " + DoH" : ""), Sub = Configs.List[c],
-                        Check = settings.Mode == c, KeepOpen = true, Action = delegate { SetMode(c); } });
-                }
-            }
-            else if (kind == "dns")
-            {
-                for (int p = 0; p < Configs.DnsProviders.Length; p++)
-                {
-                    int q = p;
-                    l.Add(new MenuItem { Text = Configs.DnsProviders[q], Sub = Strings.T("dnsSub" + q), Check = settings.Dns == q, KeepOpen = true, Action = delegate { SetDns(q); } });
-                }
-            }
-            else
-            {
-                ReadDefenderState();   // ilk acilista arka planda okunur
-                l.Add(new MenuItem { Text = Strings.T("defender"), Sub = Strings.T("defenderSub"), Check = defenderExcluded, Disabled = !ready || fixing || !defenderKnown, KeepOpen = true, Action = ToggleDefender });
-                l.Add(new MenuItem { Text = Strings.T("repair"), Sub = Strings.T("repairSub"), Disabled = !ready || fixing, KeepOpen = true, Action = RepairInternet });
-            }
-            return l;
-        }
 
         // Elle ayar / DNS degisince aciksa yeniden baglan (yeni ayar hemen gecerli olsun).
         void SetMode(int m)

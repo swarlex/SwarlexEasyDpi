@@ -9,6 +9,8 @@ All notable changes. Downloads: [Releases](https://github.com/swarlex/SwarlexEas
   pages on the left (General, Connection, Troubleshooting, About), each setting on its own card with a switch or a
   drop-down, applied at once. Everything from the old Preferences panel is there, plus the setting, the DNS provider,
   site test, repair, the Defender exclusion, the log and links.
+- **Shorter right-click menu:** Connect/Disconnect, *Settings*, the update check, *Diagnostics* and *Exit* (plus the
+  LAN address when it is on). Language, the setting, DNS, troubleshooting and the site test moved to Settings.
 - **A notice when a game's anti-cheat pauses the connection:** Discord and Roblox stopped working mid-game without
   saying why when Easy Anti-Cheat or BattlEye started. The app now says so, and how to resume or turn the protection
   off.

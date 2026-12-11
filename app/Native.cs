@@ -101,12 +101,6 @@ namespace SwarlexEasyDpi
             return 1.0;
         }
 
-        public static bool WindowRect(IntPtr h, out int x, out int y, out int w, out int hgt)
-        {
-            RECT r; bool ok = GetWindowRect(h, out r);
-            x = r.Left; y = r.Top; w = r.Right - r.Left; hgt = r.Bottom - r.Top; return ok && w > 0 && hgt > 0;
-        }
-
         public static bool WindowSize(IntPtr h, out int w, out int hgt)
         {
             RECT r; bool ok = GetWindowRect(h, out r);

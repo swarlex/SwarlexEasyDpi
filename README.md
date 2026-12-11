@@ -123,7 +123,7 @@ ve oyunlar dahil. Ayar yok: kendisi bağlanır, çalışan ayarı kendisi bulur.
 kendini Program Files'a kopyalamaz, olduğu yerde çalışır; ayarları `C:\ProgramData\SwarlexEasyDpi-Portable`
 klasöründe tutar (yalnız yönetici yazabilir). Kendini güncellemez, Windows ile başlamaz.
 
-Sol tık: büyük aç/kapat düğmeli panel. Sağ tık: menü (Dil, Ayarlar, güncellemeler, tanılama).
+Sol tık: büyük aç/kapat düğmeli panel. Sağ tık: menü (Bağlan/Kes, Ayarlar, güncellemeler, Tanılama, Çıkış). Dil, ayar seçimi, DNS ve site testi Ayarlar penceresinde.
 Simge: yeşil = açık, dönen = bağlanıyor, soluk = kapalı, turuncu = açık ama doğrulanamadı, kırmızı = hata.
 
 ## Credits & license
