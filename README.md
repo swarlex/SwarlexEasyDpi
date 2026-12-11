@@ -32,7 +32,7 @@ alike. There is nothing to configure: it connects on its own and finds a working
    and double-click it. If SmartScreen warns, choose *More info > Run anyway*.
 2. **Allow administrator rights** once - the packet filter driver needs them. A short wizard installs it to
    `C:\Program Files\SwarlexEasyDpi` (shortcuts and *Start with Windows* are options there).
-3. **That's it.** The icon next to the clock turns green when the bypass is on. Right-click > *Preferences* >
+3. **That's it.** The icon next to the clock turns green when the bypass is on. Right-click > *Settings* > *General* >
    *Start with Windows* to have it start silently at every sign-in.
 
 > [!NOTE]
@@ -46,7 +46,9 @@ alike. There is nothing to configure: it connects on its own and finds a working
   <tr>
     <td align="center"><img src="docs/images/panel-on-dark.png" width="300" alt="The panel"><br><sub><b>Left click: the panel</b></sub></td>
     <td align="center"><img src="docs/images/menu-dark.png" width="270" alt="The menu"><br><sub><b>Right click: the menu</b></sub></td>
-    <td align="center"><img src="docs/images/prefs-dark.png" width="270" alt="Preferences"><br><sub><b>Preferences</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2"><img src="docs/images/settings-dark.png" width="600" alt="Settings"><br><sub><b>Right click &gt; Settings</b></sub></td>
   </tr>
 </table>
 
@@ -115,13 +117,13 @@ ve oyunlar dahil. Ayar yok: kendisi bağlanır, çalışan ayarı kendisi bulur.
    ve çift tıklayın (SmartScreen uyarırsa *Ek bilgi > Yine de çalıştır*).
 2. **Bir kez yönetici izni verin** (paket filtresi sürücüsü için). Kısa bir sihirbaz programı
    `C:\Program Files\SwarlexEasyDpi` klasörüne kurar (kısayollar ve *Windows ile başlat* seçenek). Kaldırmak: *Ayarlar > Uygulamalar*.
-3. **Bu kadar.** Saatin yanındaki simge yeşilse açık. Sağ tık > *Tercihler* > *Windows ile başlat*.
+3. **Bu kadar.** Saatin yanındaki simge yeşilse açık. Sağ tık > *Ayarlar* > *Genel* > *Windows ile başlat*.
 
 **Taşınabilir sürüm:** [SwarlexEasyDpi-Portable.exe](https://github.com/swarlex/SwarlexEasyDpi/releases/latest/download/SwarlexEasyDpi-Portable.exe)
 kendini Program Files'a kopyalamaz, olduğu yerde çalışır; ayarları `C:\ProgramData\SwarlexEasyDpi-Portable`
 klasöründe tutar (yalnız yönetici yazabilir). Kendini güncellemez, Windows ile başlamaz.
 
-Sol tık: büyük aç/kapat düğmeli panel. Sağ tık: menü (Dil, Tercihler, güncellemeler, tanılama).
+Sol tık: büyük aç/kapat düğmeli panel. Sağ tık: menü (Dil, Ayarlar, güncellemeler, tanılama).
 Simge: yeşil = açık, dönen = bağlanıyor, soluk = kapalı, turuncu = açık ama doğrulanamadı, kırmızı = hata.
 
 ## Credits & license

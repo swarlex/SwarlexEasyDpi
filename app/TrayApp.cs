@@ -10,7 +10,7 @@ using Microsoft.Win32;
 namespace SwarlexEasyDpi
 {
     // Tepsi simgesi + panel/menu + motor + guncelleme.
-    internal sealed class TrayApp : IDisposable
+    internal sealed partial class TrayApp : IDisposable
     {
         const string TaskName = "SwarlexEasyDpi";
 
@@ -47,6 +47,7 @@ namespace SwarlexEasyDpi
             flyout.ToggleClicked += Toggle;
             flyout.MenuItems = MenuItems;
             flyout.SideItems = SideItems;
+            flyout.Refreshed += delegate { if (settingsView != null) try { settingsView.Refresh(); } catch (Exception ex) { Log.Write("Ayarlar penceresi: " + ex.Message); } };
             flyout.Animate = settings.Animation;
             flyout.ThemeMode = settings.Theme;
             tray.LeftClick += delegate { flyout.TogglePanel(IconPoint(true)); };
@@ -212,6 +213,7 @@ namespace SwarlexEasyDpi
             fixing = true;   // durdurma bitene kadar baglan/ayar/onar beklesin (yarismasin)
             flyout.RefreshMenu();
             Log.Write("Oyun anti-hilesi basladi (" + ac + "): motor durduruluyor, surucu kaldiriliyor");
+            if (acWasActive) tray.Balloon(Strings.T("acPausedBalloon", ac));   // Discord/Roblox neden kesildi, nasil surdurulur
             ThreadPool.QueueUserWorkItem(delegate
             {
                 try { engine.Stop(ac); Engine.StopOwnDriver(); }
@@ -235,7 +237,7 @@ namespace SwarlexEasyDpi
 
         // ---------------------------------------------------------------- menu
 
-        // Sag tik menusu (SwarlexBattery duzeni): ust satirda ana eylem, Dil ve Tercihler yan pencerede.
+        // Sag tik menusu (SwarlexBattery duzeni): ust satirda ana eylem, Dil yan pencerede, Ayarlar ayri pencerede.
         List<MenuItem> MenuItems()
         {
             var l = new List<MenuItem>();
@@ -245,7 +247,7 @@ namespace SwarlexEasyDpi
             l.Add(new MenuItem { Glyph = "E7E8", Text = Strings.T(engine.Active ? "disconnect" : "connect"), Disabled = starting, Action = Toggle });
             l.Add(MenuItem.Line());
             l.Add(new MenuItem { Glyph = "E774", Text = Strings.T("language"), Side = "lang" });
-            l.Add(new MenuItem { Glyph = "E713", Text = Strings.T("prefs"), Side = "prefs" });
+            l.Add(new MenuItem { Glyph = "E713", Text = Strings.T("prefs"), Action = delegate { OpenSettings(null); } });
             l.Add(new MenuItem { Glyph = "E9E9", Text = Strings.T("modeMenu", settings.Mode < 0 ? Strings.T("modeAuto") : Strings.T(Configs.NameKey(settings.Mode)) + (Configs.Doh[settings.Mode] ? " + DoH" : "")), Side = "mode" });
             l.Add(new MenuItem { Glyph = "E72E", Text = Strings.T("dnsMenu", Configs.DnsProviders[settings.Dns]), Side = "dns" });
             l.Add(new MenuItem { Glyph = "E90F", Text = Strings.T("fixMenu"), Side = "fix" });
@@ -265,7 +267,7 @@ namespace SwarlexEasyDpi
             return l;
         }
 
-        // Yan pencere: "lang" = diller, "prefs" = tercihler (her satirda kisa aciklama).
+        // Yan pencere: "lang" = diller; "mode" / "dns" / "fix" (bkz. MoreSideItems). Tercihler: SettingsWindow.cs.
         List<MenuItem> SideItems(string kind)
         {
             var l = new List<MenuItem>();
@@ -277,38 +279,7 @@ namespace SwarlexEasyDpi
                     string code = lang[0];
                     l.Add(new MenuItem { Text = lang[1], Check = Strings.Lang == code, KeepOpen = true, Action = delegate { SetLanguage(code); } });
                 }
-                return l;
             }
-            l.Add(new MenuItem { Text = Strings.T("autoConnect"), Sub = Strings.T("autoConnectSub"), Check = settings.AutoConnect, KeepOpen = true,
-                Action = delegate { settings.AutoConnect = !settings.AutoConnect; settings.Save(); } });
-            // Tasinabilir: Windows ile baslatma yok (gorev, kullanicinin yazabildigi klasordeki exe'yi
-            // her oturumda yonetici olarak UAC sormadan calistirirdi).
-            if (!Paths.Portable)
-                l.Add(new MenuItem { Text = Strings.T("startWithWindows"), Sub = Strings.T("startWithWindowsSub"), Check = autostart, Disabled = !ready, KeepOpen = true, Action = ToggleAutostart });
-            l.Add(new MenuItem { Text = Strings.T("keepIcon"), Sub = Strings.T("keepIconSub"), Check = settings.KeepIcon, KeepOpen = true,
-                Action = delegate { settings.KeepIcon = !settings.KeepIcon; settings.Save(); tray.SetPromoted(settings.KeepIcon); } });
-            l.Add(new MenuItem { Text = Strings.T("acGuard"), Sub = Strings.T("acGuardSub"), Check = settings.AntiCheatGuard, KeepOpen = true,
-                Action = delegate { settings.AntiCheatGuard = !settings.AntiCheatGuard; settings.Save(); CheckAntiCheat(); } });
-            l.Add(new MenuItem { Text = Strings.T("lanShare"), Sub = lan != null ? Strings.T("lanShareSubOn", lan.ProxyText) : Strings.T("lanShareSub"),
-                Check = settings.LanShare, Disabled = !ready || lanBusy, KeepOpen = true, Action = ToggleLan });
-            l.Add(MenuItem.Line());
-            l.Add(new MenuItem { Text = Strings.T("animation"), Sub = Strings.T("animationSub"), Check = settings.Animation, KeepOpen = true,
-                Action = delegate { settings.Animation = !settings.Animation; settings.Save(); flyout.Animate = settings.Animation; } });
-            string th = settings.Theme == "dark" ? "themeDark" : settings.Theme == "light" ? "themeLight" : "themeAuto";
-            l.Add(new MenuItem { Text = Strings.T("theme", Strings.T(th)), Sub = Strings.T(th + "Sub"), KeepOpen = true,
-                Action = delegate
-                {
-                    settings.Theme = settings.Theme == "auto" ? "dark" : settings.Theme == "dark" ? "light" : "auto";
-                    settings.Save(); flyout.ThemeMode = settings.Theme; flyout.Retheme();
-                } });
-            if (Paths.Portable) return l;
-            l.Add(MenuItem.Line());
-            l.Add(new MenuItem { Text = Strings.T("autoUpdate"), Sub = Strings.T("autoUpdateSub"), Check = settings.AutoUpdate, KeepOpen = true,
-                Action = delegate
-                {
-                    settings.AutoUpdate = !settings.AutoUpdate; settings.Save();
-                    if (settings.AutoUpdate) { updateTimer.Interval = TimeSpan.FromSeconds(2); updateTimer.Start(); } else updateTimer.Stop();
-                } });
             return l;
         }
 
@@ -821,6 +792,8 @@ namespace SwarlexEasyDpi
         {
             if (exiting) return;
             exiting = true;
+            // (oturum kapanirken SystemEvents is parcacigindan da gelir: orada pencereye dokunulmaz)
+            if (settingsView != null && ui.CheckAccess()) try { settingsView.Close(); } catch (Exception) { }
             updateTimer.Stop(); netTimer.Stop(); acTimer.Stop();
             try { engine.Stop(); } catch (Exception) { }
             try { Engine.UnloadDriverOnExit(); } catch (Exception) { }   // surucu de kalksin (anti-hileler kapaliyken de goruyordu)

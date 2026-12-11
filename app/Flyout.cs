@@ -33,11 +33,11 @@ namespace SwarlexEasyDpi
     {
         public event Action ToggleClicked;
         public Func<List<MenuItem>> MenuItems;   // menu her acilista yeniden kurulur
-        public Func<string, List<MenuItem>> SideItems;   // yan pencere (Dil / Tercihler) satirlari
+        public Func<string, List<MenuItem>> SideItems;   // yan pencere (Dil, Ayar, DNS, Sorun giderme) satirlari
         public bool Animate = true;              // tercih: acilis animasyonu
         public string ThemeMode = "auto";        // tercih: auto (gorev cubugu gibi) | dark | light
 
-        // Menunun yaninda acilan yan pencere (SwarlexBattery'deki Tercihler penceresi gibi).
+        // Menunun yaninda acilan yan pencere (Dil, Ayar, DNS, Sorun giderme).
         Window side;
         readonly ContentControl sideBody = new ContentControl { Focusable = false };
         IntPtr sideHwnd;
@@ -418,8 +418,11 @@ namespace SwarlexEasyDpi
             Win.MoveTo(sideHwnd, x, y);
         }
 
+        public event Action Refreshed;   // durum/ayar degisti (ayarlar penceresi de guncellensin)
+
         public void RefreshMenu()
         {
+            var r = Refreshed; if (r != null) r();
             if (open != "menu") return;
             if (sideKind != null) { sideBody.Content = BuildSide(sideKind); side.UpdateLayout(); }
             body.Content = BuildMenu();

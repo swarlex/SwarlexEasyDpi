@@ -2,6 +2,17 @@
 
 All notable changes. Downloads: [Releases](https://github.com/swarlex/SwarlexEasyDpi/releases).
 
+## 1.2.0
+
+### Added
+- **Settings window:** right-click > *Settings* opens a window laid out like Windows 11's Settings (and SwarlexBattery's):
+  pages on the left (General, Connection, Troubleshooting, About), each setting on its own card with a switch or a
+  drop-down, applied at once. Everything from the old Preferences panel is there, plus the setting, the DNS provider,
+  site test, repair, the Defender exclusion, the log and links.
+- **A notice when a game's anti-cheat pauses the connection:** Discord and Roblox stopped working mid-game without
+  saying why when Easy Anti-Cheat or BattlEye started. The app now says so, and how to resume or turn the protection
+  off.
+
 ## 1.1.9
 
 ### Fixed

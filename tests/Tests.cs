@@ -105,22 +105,9 @@ namespace SwarlexEasyDpi
                 };
             };
             f.RenderTo(Path.Combine(outDir, "menu.png"), "menu");
-            // Tercihler yan penceresi (onizleme icin menu olarak cizilir)
-            f.MenuItems = delegate
-            {
-                return new List<MenuItem> {
-                    new MenuItem { Text = Strings.T("autoConnect"), Sub = Strings.T("autoConnectSub"), Check = true },
-                    new MenuItem { Text = Strings.T("startWithWindows"), Sub = Strings.T("startWithWindowsSub"), Check = true },
-                    new MenuItem { Text = Strings.T("keepIcon"), Sub = Strings.T("keepIconSub"), Check = true },
-                    MenuItem.Line(),
-                    new MenuItem { Text = Strings.T("animation"), Sub = Strings.T("animationSub"), Check = true },
-                    new MenuItem { Text = Strings.T("theme", Strings.T("themeAuto")), Sub = Strings.T("themeAutoSub") },
-                    MenuItem.Line(),
-                    new MenuItem { Text = Strings.T("autoUpdate"), Sub = Strings.T("autoUpdateSub"), Check = true },
-                };
-            };
-            f.RenderTo(Path.Combine(outDir, "prefs.png"), "menu");
+            new TrayApp.SettingsView(null, new Settings()).RenderPages(outDir);   // ayarlar penceresi, sayfa sayfa
             Check("previews", File.Exists(Path.Combine(outDir, "panel-on.png")) && File.Exists(Path.Combine(outDir, "menu.png")));
+            Check("settings window pages", File.Exists(Path.Combine(outDir, "settings-general.png")) && File.Exists(Path.Combine(outDir, "settings-about.png")));
 
             // kurulum sihirbazi sayfalari (onizleme) ve "duraklatildi" paneli
 
